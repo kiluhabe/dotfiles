@@ -1,0 +1,17 @@
+{
+  "repo": "o/r",
+  "number": 1,
+  "commit_id": "H",
+  "login": "me",
+  "event": "COMMENT",
+  "body": "",
+  "comments": [
+    {
+      "path": "a.rb",
+      "line": 5,
+      "side": "RIGHT",
+      "body": "line1\nline2"
+    }
+  ],
+  "replies": []
+}

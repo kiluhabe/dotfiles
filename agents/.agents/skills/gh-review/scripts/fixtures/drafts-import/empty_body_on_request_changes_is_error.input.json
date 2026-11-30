@@ -1,0 +1,20 @@
+{
+  "plan": {
+    "repo": "o/r",
+    "number": 1,
+    "commit_id": "H",
+    "login": "me",
+    "event": "REQUEST_CHANGES",
+    "body": "",
+    "comments": [
+      {
+        "path": "a.rb",
+        "line": 5,
+        "side": "RIGHT",
+        "body": "x"
+      }
+    ],
+    "replies": []
+  },
+  "text": "<!-- gh-review:body -->\n\n<!-- gh-review:comment 0 a.rb:5 RIGHT -->\nx"
+}

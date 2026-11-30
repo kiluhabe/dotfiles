@@ -1,0 +1,36 @@
+{
+  "repo": "o/r",
+  "number": 1,
+  "commit_id": "H",
+  "login": "me",
+  "event": "APPROVE",
+  "body": "",
+  "comments": [
+    {
+      "path": "a.rb",
+      "line": 5,
+      "side": "RIGHT",
+      "body": "[NITS]\nfoo"
+    },
+    {
+      "path": "b.rb",
+      "line": 2,
+      "side": "LEFT",
+      "body": "[Q]\nbar `x` $(y)"
+    }
+  ],
+  "replies": [
+    {
+      "comment_id": 42,
+      "kind": "review_comment",
+      "body": "ありがとうございます！"
+    }
+  ],
+  "reactions": [
+    {
+      "comment_id": 7,
+      "kind": "issue_comment",
+      "content": "+1"
+    }
+  ]
+}

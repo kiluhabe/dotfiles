@@ -71,8 +71,9 @@ and tmux write outside the workspace. Pass `$TMUX_PANE` as `<pane>`.
 7. **Agree.** The user replies on the notes in Hunk ("送る", "削除",
    "書き換え: …", or free text) and/or in chat. Read Hunk replies with
    `hunk session comment list --repo <worktree> --type user --json`.
-   Settle every finding and every thread response: send, drop, or reword.
-8. **Write `$RUN/<key>/plan.json`.**
+   Settle every finding and every thread response: send or drop, and at
+   which level. The exact wording is the user's to finish in step 9.
+8. **Draft `$RUN/<key>/plan.json`.**
 
    ```json
    {"repo": "owner/repo", "number": 1, "commit_id": "<head_sha from checkout>", "login": "<gh login>",
@@ -82,7 +83,7 @@ and tmux write outside the workspace. Pass `$TMUX_PANE` as `<pane>`.
     "reactions": [{"comment_id": 0, "kind": "review_comment|issue_comment", "content": "+1|heart"}]}
    ```
 
-   - Write every body in the style of `style.md`, and start each inline
+   - Draft every body in the style of `style.md`, and start each inline
      comment with its level (see `references/comment-levels.md`).
    - `event`: `APPROVE` only if no MUST is being sent and the user agreed.
      With a MUST it is `COMMENT`; use `REQUEST_CHANGES` only if the user says
@@ -98,11 +99,27 @@ and tmux write outside the workspace. Pass `$TMUX_PANE` as `<pane>`.
      the exact comment being acknowledged (its `id`).
    - With only reactions or replies, set `event: COMMENT` and leave `body`
      and `comments` empty. No review is posted then.
-9. **Confirm.** Show `bash <skill>/scripts/gh-review-submit --dry-run $RUN/<key>/plan.json`
+9. **Hand edit.** `bash <skill>/scripts/gh-review-drafts export $RUN/<key>/plan.json $RUN/<key>/drafts.md`,
+   then `tmux-editor-open $RUN/<key>/drafts.md`. Tell the user to edit and
+   save it, keep the `gh-review:` marker lines with nothing after `-->`,
+   and empty a body to drop that comment or reply (an empty review body on
+   an approve sends "LGTM！"). Wait for them to say they're done, then
+   `bash <skill>/scripts/gh-review-drafts import $RUN/<key>/drafts.md $RUN/<key>/plan.json`.
+   Exit 2 from either command means nothing was written; relay its message
+   and let the user fix the file. From here on the text is the user's:
+   don't reword it.
+10. **Typo check.** Read the imported bodies for misspellings, wrong
+    particles and doubled words only; leave style and markdown structure
+    alone. List each as `before → after` in chat, quoting enough of the
+    line that it matches one place. Apply only the ones the user OKs, by
+    replacing exactly those strings in `drafts.md`, then import again
+    (tell the user to reload the file if it is open). With none found, say
+    so and move on.
+11. **Confirm.** Show `bash <skill>/scripts/gh-review-submit --dry-run $RUN/<key>/plan.json`
    output in chat and get an explicit OK on it. If `plan.json` changes after
    that for any reason, run the dry-run again and ask again.
-10. **Send.** `bash <skill>/scripts/gh-review-submit $RUN/<key>/plan.json`.
-    - Exit 2: the plan is malformed; nothing was sent. Fix it, then go back to step 9.
+12. **Send.** `bash <skill>/scripts/gh-review-submit $RUN/<key>/plan.json`.
+    - Exit 2: the plan is malformed; nothing was sent. Fix it, then go back to step 11.
     - Exit 3: the PR moved since the review; nothing was sent. Ask whether
       to review the new commits (back to step 1 with `--since <old head>`).
     - Exit 5: a request failed; report it. Rerunning resumes without
@@ -142,3 +159,4 @@ reviewed drop out, and come back as reacted once someone responds.
 | Reviewing every file of a reacted PR | Review the `range` from checkout; the earlier review covered the rest. |
 | Copying repo or company names into `style.md` | It holds abstract traits only. |
 | Summarizing what the author or other reviewers said | Quote it verbatim; summaries lose the tone. |
+| Polishing the user's edited text after import | Only typo fixes they OK'd in step 10 change it. |

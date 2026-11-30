@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Moves the bodies of a plan through a markdown file the user edits by hand.
+#   export <plan.json> <drafts.md>  writes the review body, comments and replies
+#   import <drafts.md> <plan.json>  puts the edited text back into plan.json
+# Export keeps the plan as it was next to it (<plan>.base.json), and every
+# import starts from that copy, so drafts.md can be fixed and imported again
+# even after an emptied comment was dropped. Either command exits 2 without
+# writing when the text can't make the round trip.
+
+usage() {
+  echo "usage: gh-review-drafts export <plan.json> <drafts.md> | import <drafts.md> <plan.json>" >&2
+  exit 2
+}
+
+LIB="$(cd "$(dirname "$0")" && pwd)/lib"
+[ $# -eq 3 ] || usage
+
+case "$1" in
+  export)
+    if jq -e '[.body, (.comments // [])[].body, (.replies // [])[].body]
+        | any(.[]; "\n\(. // "")" | contains("\n<!-- gh-review:"))' "$2" >/dev/null; then
+      echo "gh-review-drafts: a body has a line starting with <!-- gh-review:, which would read as a marker" >&2
+      exit 2
+    fi
+    cp "$2" "${2%.json}.base.json"
+    jq -r -f "$LIB/drafts-export.jq" "$2" >"$3"
+    ;;
+  import)
+    base="${3%.json}.base.json"
+    [ -f "$base" ] || {
+      echo "gh-review-drafts: no $base (run export first)" >&2
+      exit 2
+    }
+    out=$(jq -n --slurpfile plan "$base" --rawfile text "$2" '{plan: $plan[0], text: $text}' |
+      jq -f "$LIB/drafts-import.jq")
+    if jq -e 'has("error")' >/dev/null <<<"$out"; then
+      echo "gh-review-drafts: $(jq -r .error <<<"$out")" >&2
+      exit 2
+    fi
+    printf '%s\n' "$out" >"$3.tmp"
+    mv "$3.tmp" "$3"
+    ;;
+  *) usage ;;
+esac

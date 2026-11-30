@@ -1,0 +1,1 @@
+"<!-- 区切り行（gh-review: で始まるコメント）は消さないでください。本文を空にしたコメントと返信は送りません。 -->\n\n<!-- gh-review:body -->\n\n\n<!-- gh-review:comment 0 a.rb:5 RIGHT -->\n[NITS]\nfoo\n\n<!-- gh-review:comment 1 b.rb:2 LEFT -->\n[Q]\nbar `x` $(y)\n\n<!-- gh-review:reply 0 to:42 -->\nありがとうございます！\n"
