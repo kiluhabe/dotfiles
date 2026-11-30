@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# git clean filter for Claude Code's settings.json: drops plugins that must
+# not reach the repo, while the live file keeps them enabled. The list lives
+# outside the repo, one entry per line: a marketplace name drops every plugin
+# from it, "plugin@marketplace" drops just that one. Blank lines and # comments
+# are ignored. Without the list the file passes through unchanged.
+
+LIST="${CLAUDE_PRIVATE_PLUGINS:-$HOME/.config/claude/private-plugins}"
+
+if [ ! -s "$LIST" ]; then
+  exec cat
+fi
+
+jq --rawfile list "$LIST" '
+  ($list | split("\n") | map(sub("#.*"; "") | gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))) as $deny
+  | def private: . as $id | ($id | split("@") | last) as $mp | $deny | any(. == $id or . == $mp);
+  def drop_private: with_entries(select(.key | private | not));
+  if .enabledPlugins then .enabledPlugins |= drop_private else . end
+  | if .pluginConfigs then .pluginConfigs |= drop_private | if .pluginConfigs == {} then del(.pluginConfigs) else . end else . end
+  | if .extraKnownMarketplaces then .extraKnownMarketplaces |= with_entries(select(.key as $k | $deny | index($k) | not)) else . end
+'
