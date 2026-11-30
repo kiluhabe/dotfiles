@@ -17,7 +17,6 @@ def dependency_update:
 
 .login as $me
 | [.prs | unique_by(.id)[]
-   | select((.isDraft // false) | not)
    | select((.author | login_of) != $me)
    | . as $pr
    | [nodes(.reviews)[] | select(.state != "PENDING")] as $valid
@@ -32,7 +31,8 @@ def dependency_update:
        head_sha: .headRefOid,
        created_at: .createdAt,
        labels: [nodes(.labels)[].name],
-       dependency: dependency_update
+       dependency: dependency_update,
+       draft: (.isDraft // false)
      }
    + if $mine == null then
        {

@@ -13,6 +13,7 @@
     "since_sha": null,
     "dependency": false,
     "created_at": null,
-    "labels": []
+    "labels": [],
+    "draft": false
   }
 ]

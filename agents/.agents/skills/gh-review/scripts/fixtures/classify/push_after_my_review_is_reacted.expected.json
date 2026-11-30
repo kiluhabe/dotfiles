@@ -15,6 +15,7 @@
     "since_sha": "H1",
     "dependency": false,
     "created_at": null,
-    "labels": []
+    "labels": [],
+    "draft": false
   }
 ]

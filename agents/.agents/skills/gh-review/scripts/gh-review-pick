@@ -3,8 +3,9 @@ set -euo pipefail
 
 # Lets the user check off PRs from <run-dir>/list.json in a tmux popup.
 # ctrl-o shows the PR under the cursor in the glow viewer pane; ctrl-x shows
-# or hides dependency updates (hidden at first). The chosen entries go to
-# <run-dir>/selected.json in list order. Exits 1 when nothing was chosen.
+# or hides dependency updates and ctrl-d drafts (both hidden at first). The
+# chosen entries go to <run-dir>/selected.json in list order. Exits 1 when
+# nothing was chosen.
 
 usage() {
   echo "usage: gh-review-pick <run-dir> <caller-pane-id>" >&2
@@ -16,13 +17,18 @@ die() {
 }
 
 # Prints one fzf line per PR, leaving out dependency updates unless
-# <run-dir>/show-deps exists.
+# <run-dir>/show-deps exists and drafts unless <run-dir>/show-drafts exists.
 if [ "${1:-}" = --lines ]; then
-  show=false
-  [ -e "$2/show-deps" ] && show=true
-  jq -r --argjson show "$show" '.[] | select($show or (.dependency | not)) | [
+  deps=false
+  drafts=false
+  [ -e "$2/show-deps" ] && deps=true
+  [ -e "$2/show-drafts" ] && drafts=true
+  jq -r --argjson deps "$deps" --argjson drafts "$drafts" '.[]
+    | select($deps or (.dependency | not))
+    | select($drafts or (.draft | not))
+    | [
       "\(.repo | sub("/"; "__"))__\(.number)",
-      (if .category == "reacted" then "[reacted]" elif .dependency then "[deps]   " elif .untouched then "[new*]   " else "[new]    " end),
+      (if .category == "reacted" then "[reacted]" elif .dependency then "[deps]   " elif .draft then "[draft]  " elif .untouched then "[new*]   " else "[new]    " end),
       "\(.repo)#\(.number)",
       (.created_at // "" | .[0:10]),
       "@\(.author // "ghost")",
@@ -40,13 +46,14 @@ if [ "${1:-}" = --inside ]; then
   PANE="$3"
   self=$(printf '%q' "$0")
   run=$(printf '%q' "$RUN")
-  rm -f "$RUN/show-deps"
+  rm -f "$RUN/show-deps" "$RUN/show-drafts"
   "$0" --lines "$RUN" |
     fzf --multi --layout=reverse --delimiter='\t' --with-nth=2.. --no-sort \
       --track --id-nth=1 \
-      --header='Tab: check / Enter: confirm / Esc: cancel / ctrl-o: show description / ctrl-x: toggle [deps]   [new*] = no human review yet' \
+      --header='Tab: check / Enter: confirm / Esc: cancel / ctrl-o: show description / ctrl-x: toggle [deps] / ctrl-d: toggle [draft]   [new*] = no human review yet' \
       --bind "ctrl-o:execute-silent(tmux-glow-open -t $PANE $run/desc/{1}.md)" \
-      --bind "ctrl-x:execute-silent([ -e $run/show-deps ] && rm $run/show-deps || touch $run/show-deps)+reload-sync($self --lines $run)" |
+      --bind "ctrl-x:execute-silent([ -e $run/show-deps ] && rm $run/show-deps || touch $run/show-deps)+reload-sync($self --lines $run)" \
+      --bind "ctrl-d:execute-silent([ -e $run/show-drafts ] && rm $run/show-drafts || touch $run/show-drafts)+reload-sync($self --lines $run)" |
     cut -f1 >"$RUN/picked.txt" || true
   exit 0
 fi

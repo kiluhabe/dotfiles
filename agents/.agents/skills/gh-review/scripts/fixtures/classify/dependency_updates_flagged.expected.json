@@ -13,7 +13,8 @@
     "dependency": true,
     "title": "Update foo group to v2",
     "created_at": null,
-    "labels": []
+    "labels": [],
+    "draft": false
   },
   {
     "repo": "o/r",
@@ -29,7 +30,8 @@
     "dependency": false,
     "title": "Update the signup flow",
     "created_at": null,
-    "labels": []
+    "labels": [],
+    "draft": false
   },
   {
     "repo": "o/r",
@@ -45,7 +47,8 @@
     "dependency": true,
     "title": "Lock file maintenance",
     "created_at": null,
-    "labels": []
+    "labels": [],
+    "draft": false
   },
   {
     "repo": "o/r",
@@ -61,7 +64,8 @@
     "dependency": true,
     "title": "chore(deps): update baz",
     "created_at": null,
-    "labels": []
+    "labels": [],
+    "draft": false
   },
   {
     "repo": "o/r",
@@ -77,7 +81,8 @@
     "dependency": true,
     "title": "Bump bar from 1.0.0 to 1.1.0",
     "created_at": null,
-    "labels": []
+    "labels": [],
+    "draft": false
   },
   {
     "repo": "o/r",
@@ -93,6 +98,7 @@
     "dependency": true,
     "title": "Update dependency foo to v2",
     "created_at": null,
-    "labels": []
+    "labels": [],
+    "draft": false
   }
 ]

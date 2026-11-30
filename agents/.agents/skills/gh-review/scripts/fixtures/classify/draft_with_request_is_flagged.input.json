@@ -1,0 +1,4 @@
+{"login":"me","prs":[
+ {"id":"P1","number":1,"title":"WIP signup","isDraft":true,"url":"u1","headRefOid":"H","baseRefName":"main","repository":{"nameWithOwner":"o/r"},"author":{"login":"alice","__typename":"User"},"reviewRequests":{"nodes":[{"requestedReviewer":{"__typename":"Team","slug":"t"}}]}},
+ {"id":"P2","number":2,"title":"Ready","isDraft":false,"url":"u2","headRefOid":"H","baseRefName":"main","repository":{"nameWithOwner":"o/r"},"author":{"login":"bob","__typename":"User"}}
+]}
