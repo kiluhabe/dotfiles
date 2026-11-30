@@ -18,10 +18,14 @@
   dfs = !git -c pager.diff='less -R' diff
   dfp = !git diff `git-main-branch`...HEAD
 [core]
-  excludesfile = $HOME/.gitignore_global
+  excludesfile = ~/.gitignore_global
   ignorecase = false
 [credential "https://source.developers.google.com"]
   helper = gcloud.sh
+[filter "claude-settings"]
+  clean = "$HOME"/bin/claude-settings-clean
+  smudge = cat
+  required = true
 [filter "lfs"]
   required = true
   clean = git-lfs clean -- %f

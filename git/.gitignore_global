@@ -6,7 +6,7 @@ bower_components/
 .java-version
 .node-version
 .sts4-cache
-.ruby-ersion
+.ruby-version
 
 # Secrets / credentials — never commit by default. Use `git add -f` to override.
 .env
