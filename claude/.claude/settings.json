@@ -1,4 +1,8 @@
 {
+  "env": {
+    "DISABLE_AUTOUPDATER": "1",
+    "CLAUDE_CODE_PLUGIN_DIRS": "~/.claude/mods/"
+  },
   "permissions": {
     "deny": [
       "Bash(sudo:*)",
@@ -95,7 +99,11 @@
           {
             "type": "command",
             "command": "~/.agents/hooks/agent-watch-state.sh idle"
-          }            
+          },
+          {
+            "type": "command",
+            "command": "~/.agents/hooks/guard-unverified-report.sh"
+          }
         ]
       }
     ]
@@ -159,9 +167,5 @@
   "skipWorkflowUsageWarning": true,
   "autoCompactEnabled": true,
   "agentPushNotifEnabled": true,
-  "skipAutoPermissionPrompt": true,
-  "env": {
-    "DISABLE_AUTOUPDATER": "1",
-    "CLAUDE_CODE_PLUGIN_DIRS": "~/.claude/mods/"
-  }
+  "skipAutoPermissionPrompt": true
 }

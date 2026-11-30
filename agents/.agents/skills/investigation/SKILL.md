@@ -100,23 +100,27 @@ Before that first parallel dispatch, sanity-check anything all the tasks will sh
 
 Tell every dispatched subagent, as part of the prompt: if a tool errors or returns empty, report the command and its raw output rather than concluding what it means. A subagent cannot tell its own tool failing apart from the thing it was asked about not existing — "directory not found" and "my search tool is broken" look identical from inside a failed call, and only you hold the context (e.g. you already confirmed the path exists) to tell them apart.
 
+Also tell every subagent: cover the whole `question`. Don't return "did not check X" — check it, or return a STOP blocker naming what stops you (access, credentials, runtime, a decision).
+
 When a result comes back, read it against `question`/`expected_output`/`word_cap` and sort it into exactly one of two buckets:
 
-1. **Wrong shape** (there's an answer, it just doesn't fit): re-dispatch **once**, same tier, same task definition, with the specific deviation spelled out in the prompt. Still wrong → escalate the tier **one step** (scout → implementer → you revise the definition). Do not jump scout straight to a revision — AGENTS.md's "one interface at a time" rules out skipping a rung.
+1. **Wrong shape** (there's an answer, it just doesn't fit — including an answer that leaves part of `question` "not checked" without a blocker): re-dispatch **once**, same tier, same task definition, with the specific deviation spelled out in the prompt. Still wrong → escalate the tier **one step** (scout → implementer → you revise the definition). Do not jump scout straight to a revision — AGENTS.md's "one interface at a time" rules out skipping a rung.
 2. **Blocker returned** (the subagent used its own STOP convention — judgment needed, edit needed, wrong premise): skip the same-tier retry entirely — the task definition itself is the problem, not the execution — and go straight to revising the task definition.
 
    Treat the blocker's *stated* cause as a symptom, not a fact. A subagent reporting "this doesn't exist" may really mean "my tool broke" — verify the claim against what you already know before revising the task, and revise from the verified facts, not the subagent's raw self-diagnosis. You may conclude the real fix is a tier change, not a reworded question — that's still judging the task as given, not investigating it.
 
-**Once a task reaches you, you only edit its definition** (split it, reword `question`/`expected_output`, whatever closes the gap). Dispatch the revised task **once**. Still unresolved → don't take over and investigate; mark the task unresolved and skip anything that depended on it.
+**Once a task reaches you, you only edit its definition** (split it, reword `question`/`expected_output`, whatever closes the gap). Dispatch the revised task **once**. Still unresolved → don't take over and investigate; mark the task unresolved and skip anything that depended on it. An unresolved task records the concrete blocker, the commands tried, and what the user would need to provide — "ran out of time" or "not checked" is not a blocker.
 
 **Optional re-plan round:** once every task is resolved or skipped, take one — and only one — pass at adding tasks the run surfaced. If you add any, run them through this same Phase 3 process; don't offer a second re-plan round. If the user needs more after that, they re-invoke `/investigation`.
 
 ### Phase 4 — Synthesize (you)
 
+Before writing, run a coverage gate: list every sub-question the plan and the user's goal imply, and mark each as either backed by a cited result or an unresolved task with a recorded blocker. Anything else — a claim you'd have to call "未確認" / "not verified" — goes back to Phase 3 as a verification task, outside the re-plan cap. The synthesis never carries a bare "not checked"; a Stop hook (`guard-unverified-report.sh`) bounces reports that do.
+
 Produce one integrated summary answering the user's actual question. It must:
 
 - Flag any claim not directly backed by a cited `path:line` (or equivalent) as uncertain — a shape-matching output is not the same as a correct one.
-- Name any task left unresolved, and anything skipped because it depended on one, as an explicit gap.
+- Name any task left unresolved, and anything skipped because it depended on one, as an explicit gap — with its blocker and what the user would need to provide.
 
 It must **not** include the reject/retry/escalation play-by-play — that's process noise, not the answer.
 
@@ -136,3 +140,4 @@ Keep the output in the chat response. This skill never writes files to the repo.
 - Including per-task reject/retry history in the Phase 4 summary — the user wants the answer, not the process.
 - Taking a blocker's stated reason at face value when you already have contradicting information — a subagent cannot distinguish its own tool breaking from the thing it searched for not existing.
 - Letting several parallel tasks each independently discover the same environment problem instead of checking it once up front.
+- Passing a subagent's "did not check X" straight into the synthesis — that's an incomplete result; re-dispatch it.

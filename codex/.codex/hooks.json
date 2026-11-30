@@ -70,6 +70,11 @@
             "type": "command",
             "command": "~/.agents/hooks/agent-watch-state.sh idle",
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "~/.agents/hooks/guard-unverified-report.sh",
+            "timeout": 10
           }
         ]
       }
