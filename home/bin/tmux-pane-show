@@ -42,23 +42,30 @@ SLOT=$(tmux list-panes -s -t "$SESSION" \
   | awk -F'|' -v home="$WINDOW" '$3 == home && ($2 == "editor" || $2 == "diff" || $2 == "viewer")')
 
 SHOW=$(awk -F'|' -v role="$ROLE" '$2 == role { print $1 "|" $4; exit }' <<<"$SLOT")
-HIDE=$(awk -F'|' -v win="$WINDOW" '$4 == win { print $1; exit }' <<<"$SLOT")
-
 if [ -z "$SHOW" ]; then
   tmux display-message "tmux-pane-show: this window has no $ROLE pane"
   exit 0
 fi
-[ "${SHOW#*|}" = "$WINDOW" ] && exit 0
+SHOW_WINDOW="${SHOW#*|}"
 SHOW="${SHOW%%|*}"
+# Every other slot pane on screen goes, not just one: a park that failed
+# earlier can have left two stacked in the slot.
+HIDE=$(awk -F'|' -v win="$WINDOW" -v show="$SHOW" '$4 == win && $1 != show { print $1 }' <<<"$SLOT")
+
 if [ -z "$HIDE" ]; then
-  tmux display-message "tmux-pane-show: no editor/diff/viewer pane on screen"
+  [ "$SHOW_WINDOW" = "$WINDOW" ] ||
+    tmux display-message "tmux-pane-show: no editor/diff/viewer pane on screen"
   exit 0
 fi
 
 # Join first, park second: the slot stays occupied throughout, so the survivor
 # simply expands back into it instead of the layout reflowing around a gap.
-tmux join-pane -d -v -s "$SHOW" -t "$HIDE"
-tmux-pane-park "$HIDE"
+if [ "$SHOW_WINDOW" != "$WINDOW" ]; then
+  tmux join-pane -d -v -s "$SHOW" -t "${HIDE%%$'\n'*}"
+fi
+for P in $HIDE; do
+  tmux-pane-park "$P"
+done
 
 # glow's TUI leaves the page blank after a resize, and every trip through the
 # parking window is one. Its reload key redraws at the new size, but only once
@@ -75,7 +82,7 @@ fi
 
 # Switching from elsewhere in the window must not drag the cursor into the
 # slot; only the pane that just got parked has to hand its focus over.
-if [ "$ACTIVE" = "$HIDE" ]; then
+if grep -qx "$ACTIVE" <<<"$HIDE"; then
   tmux select-pane -t "$SHOW"
 else
   tmux select-pane -t "$ACTIVE"
