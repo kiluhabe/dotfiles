@@ -1,0 +1,11 @@
+{
+  "comments": [
+    {
+      "filePath": "a.go",
+      "author": "github:me",
+      "summary": "@me: why `x`? (+1 replies)",
+      "rationale": "@me (root_id 1): why `x`?\nsecond line\n\n@alice (id 2): because $(reasons)",
+      "newLine": 4
+    }
+  ]
+}

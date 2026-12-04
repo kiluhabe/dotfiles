@@ -1,0 +1,26 @@
+{
+ "login": "me",
+ "pr": {
+  "mine": {
+   "nodes": []
+  },
+  "reviews": {
+   "nodes": []
+  },
+  "reviewThreads": {
+   "nodes": []
+  },
+  "comments": {
+   "nodes": []
+  },
+  "commits": {
+   "nodes": [
+    {
+     "commit": {
+      "statusCheckRollup": null
+     }
+    }
+   ]
+  }
+ }
+}

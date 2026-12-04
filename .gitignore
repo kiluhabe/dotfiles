@@ -43,6 +43,7 @@ codex/.codex/*
 
 agents/.agents/state/
 agents/.agents/skills/synced/
+agents/.agents/skills/.trash/
 docs/superpowers/
 __pycache__/
 .worktrees/

@@ -85,25 +85,35 @@ search() { # name qualifier
   done
 }
 
-search requested "draft:false review-requested:$LOGIN created:>=$SINCE"
-search reviewed "draft:false reviewed-by:$LOGIN updated:>=$SINCE"
-search drafts "draft:true review-requested:$LOGIN created:>=$SINCE"
+# The three searches are independent, and each takes seconds; run them at once.
+search requested "draft:false review-requested:$LOGIN created:>=$SINCE" &
+p1=$!
+search reviewed "draft:false reviewed-by:$LOGIN updated:>=$SINCE" &
+p2=$!
+search drafts "draft:true review-requested:$LOGIN created:>=$SINCE" &
+p3=$!
+for p in "$p1" "$p2" "$p3"; do
+  if ! wait "$p"; then
+    kill "$p1" "$p2" "$p3" 2>/dev/null || true
+    wait 2>/dev/null || true
+    rm -f "$RUN"/search-*.json
+    exit 1
+  fi
+done
 
 jq -s --arg login "$LOGIN" '{login: $login, prs: (map(.nodes) | add)}' "$RUN"/search-*.json >"$RUN/raw.json"
 rm -f "$RUN"/search-*.json
 jq -f "$LIB/classify.jq" "$RUN/raw.json" >"$RUN/list.json"
 
-# One {file, text} object per listed PR; each line is written out separately
-# so bodies never pass through shell word splitting.
-jq -c --slurpfile list "$RUN/list.json" '
+# File name and text alternate, NUL-separated, so one jq run covers every PR
+# and bodies never pass through shell word splitting.
+jq --raw-output0 --slurpfile list "$RUN/list.json" '
   ($list[0] | map(.url)) as $urls
   | .prs | unique_by(.id)[] | select(.url as $u | $urls | index($u))
-  | {
-      file: "\(.repository.nameWithOwner | sub("/"; "__"))__\(.number).md",
-      text: "# \(.title)\n\n\(.repository.nameWithOwner)#\(.number) by @\(.author.login // "ghost")  \n\(.url)\n\n---\n\n\(.body // "")\n"
-    }
-' "$RUN/raw.json" | while IFS= read -r entry; do
-  jq -j .text <<<"$entry" >"$RUN/desc/$(jq -r .file <<<"$entry")"
+  | "\(.repository.nameWithOwner | sub("/"; "__"))__\(.number).md",
+    "# \(.title)\n\n\(.repository.nameWithOwner)#\(.number) by @\(.author.login // "ghost")  \n\(.url)\n\n---\n\n\(.body // "")\n"
+' "$RUN/raw.json" | while IFS= read -r -d '' file && IFS= read -r -d '' text; do
+  printf '%s' "$text" >"$RUN/desc/$file"
 done
 rm -f "$RUN/raw.json"
 jq -r '"\(length) PRs: \(map(select(.category == "reacted")) | length) reacted, \(map(select(.category == "new" and (.dependency | not) and (.draft | not))) | length) new, \(map(select(.dependency and .category == "new")) | length) dependency updates, \(map(select(.draft and (.dependency | not) and .category == "new")) | length) drafts (both hidden in the picker)"' "$RUN/list.json"

@@ -1,0 +1,124 @@
+{
+  "threads": [
+    {
+      "path": "b.go",
+      "line": 7,
+      "side": "LEFT",
+      "resolved": true,
+      "root_id": 20,
+      "comments": [
+        {
+          "id": 20,
+          "author": "me",
+          "body": "drop",
+          "created_at": "2026-11-02T00:00:00Z"
+        },
+        {
+          "id": 21,
+          "author": "alice",
+          "body": "ok",
+          "created_at": "2026-11-03T00:00:00Z"
+        }
+      ]
+    }
+  ],
+  "issue_comments": [
+    {
+      "id": 41,
+      "author": "erin",
+      "body": "late",
+      "created_at": "2026-11-06T00:00:00Z"
+    },
+    {
+      "id": 42,
+      "author": "renovate[bot]",
+      "body": "noise",
+      "created_at": "2026-11-06T00:00:00Z"
+    }
+  ],
+  "all_threads": [
+    {
+      "path": "a.go",
+      "line": 3,
+      "side": "RIGHT",
+      "resolved": false,
+      "root_id": 10,
+      "comments": [
+        {
+          "id": 10,
+          "author": "alice",
+          "body": "why?",
+          "created_at": "2026-11-03T00:00:00Z"
+        }
+      ]
+    },
+    {
+      "path": "b.go",
+      "line": 7,
+      "side": "LEFT",
+      "resolved": true,
+      "root_id": 20,
+      "comments": [
+        {
+          "id": 20,
+          "author": "me",
+          "body": "drop",
+          "created_at": "2026-11-02T00:00:00Z"
+        },
+        {
+          "id": 21,
+          "author": "alice",
+          "body": "ok",
+          "created_at": "2026-11-03T00:00:00Z"
+        }
+      ]
+    }
+  ],
+  "timeline": [
+    {
+      "id": 40,
+      "author": "alice",
+      "body": "early",
+      "created_at": "2026-11-01T00:00:00Z",
+      "kind": "comment"
+    },
+    {
+      "author": "alice",
+      "body": "please fix",
+      "created_at": "2026-11-03T00:00:00Z",
+      "kind": "review",
+      "state": "CHANGES_REQUESTED"
+    },
+    {
+      "author": "carol",
+      "body": "",
+      "created_at": "2026-11-05T00:00:00Z",
+      "kind": "review",
+      "state": "APPROVED"
+    },
+    {
+      "id": 41,
+      "author": "erin",
+      "body": "late",
+      "created_at": "2026-11-06T00:00:00Z",
+      "kind": "comment"
+    }
+  ],
+  "ci_failures": [
+    {
+      "name": "test",
+      "url": "https://ci/1",
+      "run_id": 111
+    },
+    {
+      "name": "slow",
+      "url": "https://ci/3",
+      "run_id": null
+    },
+    {
+      "name": "ext/ci",
+      "url": "https://ext/4",
+      "run_id": null
+    }
+  ]
+}

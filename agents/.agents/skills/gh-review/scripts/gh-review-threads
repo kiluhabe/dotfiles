@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Prints the conversation a reacted PR needs reviewed, as JSON:
-#   {"threads": [{path, line, side, resolved, comments: [{id, author, body, created_at}]}],
-#    "issue_comments": [{id, author, body, created_at}]}
-# threads are those the viewer took part in; issue_comments are PR-level
-# comments by others since the viewer's last review. Comment ids are the REST
-# ids that replies and reactions take.
+# Prints a PR's conversation and failing CI as JSON (see lib/threads.jq for
+# the shape). Comment ids are the REST ids that replies and reactions take.
 
 REPO="${1:-}"
 NUMBER="${2:-}"
@@ -20,27 +16,37 @@ LOGIN=$(gh api user --jq .login)
 QUERY='query($owner: String!, $name: String!, $number: Int!, $login: String!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
-      reviews(author: $login, last: 1) { nodes { submittedAt } }
-      reviewThreads(first: 50) {
+      mine: reviews(author: $login, last: 1) { nodes { submittedAt } }
+      reviews(last: 100) {
+        nodes { author { login __typename } state body submittedAt }
+      }
+      reviewThreads(first: 100) {
         nodes {
           isResolved path line originalLine diffSide
-          comments(first: 50) { nodes { databaseId author { login } body createdAt } }
+          comments(first: 50) { nodes { databaseId author { login __typename } body createdAt } }
         }
       }
-      comments(last: 50) { nodes { databaseId author { login } body createdAt } }
+      comments(last: 100) { nodes { databaseId author { login __typename } body createdAt } }
+      commits(last: 1) {
+        nodes {
+          commit {
+            statusCheckRollup {
+              contexts(first: 100) {
+                nodes {
+                  __typename
+                  ... on CheckRun { name conclusion detailsUrl checkSuite { workflowRun { databaseId } } }
+                  ... on StatusContext { context state targetUrl }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }'
 
 gh api graphql -f query="$QUERY" -f owner="${REPO%/*}" -f name="${REPO#*/}" -F number="$NUMBER" \
   -f login="$LOGIN" --jq '.data.repository.pullRequest' |
-  jq --arg me "$LOGIN" '
-    def c: {id: .databaseId, author: (.author.login // "ghost"), body, created_at: .createdAt};
-    (.reviews.nodes[0].submittedAt // "") as $t
-    | {
-        threads: [.reviewThreads.nodes[]
-                  | select(any(.comments.nodes[]; .author.login == $me))
-                  | {path, line: (.line // .originalLine), side: .diffSide, resolved: .isResolved,
-                     root_id: .comments.nodes[0].databaseId, comments: [.comments.nodes[] | c]}],
-        issue_comments: [.comments.nodes[] | select(.createdAt > $t and .author.login != $me) | c]
-      }'
+  jq --arg login "$LOGIN" '{login: $login, pr: .}' |
+  jq -f "$(cd "$(dirname "$0")" && pwd)/lib/threads.jq"

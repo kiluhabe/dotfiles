@@ -35,47 +35,67 @@ and tmux write outside the workspace. Pass `$TMUX_PANE` as `<pane>`.
    shows or hides dependency updates and ctrl-d drafts (both hidden at
    first); tell the user so.
 
-## Per PR (in selected.json order)
+## Prepare every PR (before the first one is discussed)
 
-`<key>` is `<owner>__<repo>__<n>`; keep this PR's files in `$RUN/<key>/`.
+`<key>` is `<owner>__<repo>__<n>`; keep each PR's files in `$RUN/<key>/`.
+All first-pass reviews run at once, so by the time the user is done with one
+PR the next is usually ready.
 
-1. **Checkout.** `bash <skill>/scripts/gh-review-checkout <repo> <n> [--since <since_sha>]`
+1. **Checkout**, one PR after another (checkouts of the same repo would
+   collide): `bash <skill>/scripts/gh-review-checkout <repo> <n> [--since <since_sha>]`
    (`--since` only for reacted). Exit 4 = no clone under `~/work` or `~/code`:
-   ask whether to clone and into which root, then rerun with
-   `--clone-into <root>`, or skip the PR if declined. If `fallback_full` is
-   true, tell the user the last reviewed commit is gone (force push) and the
-   whole PR is shown.
-2. **Show it.** `tmux-glow-open $RUN/desc/<key>.md`, then
-   `bash <skill>/scripts/gh-review-hunk open $RUN <pane> <worktree> <range>`,
-   adding `-- <paths...>` from the checkout output for reacted PRs. Exit 6 =
-   no diff pane, exit 7 = Hunk didn't start; report and stop.
-3. **Reacted context.** `bash <skill>/scripts/gh-review-threads <repo> <n> > $RUN/<key>/threads.json`,
-   then `jq -f <skill>/scripts/lib/threads-to-hunk.jq $RUN/<key>/threads.json | hunk session comment apply --repo <worktree> --stdin`.
-   GitHub comment text goes to Hunk only through that pipe, never as a
-   command-line argument (it may contain backticks or `$(…)`).
-   In chat, show each thread as it was written: every comment as
-   `@author:` followed by its body verbatim in a `>` blockquote, in order.
-   Put your own reading after the quotes, never in place of them. The
-   user judges the tone from the original words. Skip comments by bots and
-   CI notices.
-4. **Pick the reviewer** and tell the user in one line why:
+   collect these and ask once, for all of them, whether to clone and into
+   which root, then rerun with `--clone-into <root>`; drop the PRs declined.
+   Keep each output; `fallback_full` is told to the user when that PR comes up.
+2. **Conversation and CI.** For each PR,
+   `bash <skill>/scripts/gh-review-threads <repo> <n> > $RUN/<key>/threads.json`,
+   then `bash <skill>/scripts/gh-review-desc $RUN <key>`. The description now
+   also holds the PR's comments and reviews and its failing checks.
+3. **Pick the reviewers** and show them as one table, a line of why for each:
    - `architect` for design or structural changes, public interfaces,
      schemas or migrations, auth and security, concurrency, large changes
      spanning layers, or a reacted PR whose open points were about design.
    - `implementer` otherwise (the default).
-5. **First pass.** Dispatch it with `references/review-brief.md`, filled in.
-   Wait for `$RUN/<key>/findings.json`.
-6. **Into Hunk.**
+4. **Dispatch them all** in one message, in the background, each with
+   `references/review-brief.md` filled in (`ci_failures` from threads.json).
+   Each writes `$RUN/<key>/findings.json`.
+
+## Per PR (in selected.json order)
+
+1. **Wait** for this PR's findings, then `bash <skill>/scripts/gh-review-desc $RUN <key>`
+   again so the CI section carries the reviewer's analysis. If `fallback_full`
+   was true, tell the user the last reviewed commit is gone (force push) and
+   the whole PR is shown.
+2. **Show it.** `tmux-glow-open $RUN/desc/<key>.md`, then
+   `bash <skill>/scripts/gh-review-hunk open $RUN <pane> <worktree> <range>`,
+   adding `-- <paths...>` from the checkout output for reacted PRs. Exit 6 =
+   no diff pane, exit 7 = Hunk didn't start; report and stop.
+3. **Earlier conversation.**
+   `jq -f <skill>/scripts/lib/threads-to-hunk.jq $RUN/<key>/threads.json | hunk session comment apply --repo <worktree> --stdin`
+   puts every inline thread, others' included, into Hunk. For a reacted PR
+   shown with `-- <paths...>`, pipe `jq --argjson paths '<paths as a JSON array>' '. + {paths: $paths}' $RUN/<key>/threads.json`
+   into the filter instead, so only threads on the shown files go in; PR-level comments
+   and reviews are in the glow pane. GitHub comment text goes to Hunk only
+   through that pipe, never as a command-line argument (it may contain
+   backticks or `$(…)`).
+   For a reacted PR, show in chat each thread from `threads` and each of
+   `issue_comments` as it was written: every comment as `@author:` followed
+   by its body verbatim in a `>` blockquote, in order. Put your own reading
+   after the quotes, never in place of them. The user judges the tone from
+   the original words. Skip comments by bots and CI notices. For any PR, say
+   in one line which checks fail and who has requested changes, going by
+   each person's latest review in `timeline` (a later approval cancels it).
+4. **Into Hunk.**
    `jq --arg agent <reviewer> '{agent: $agent, findings: .findings}' $RUN/<key>/findings.json | jq -f <skill>/scripts/lib/findings-to-hunk.jq | hunk session comment apply --repo <worktree> --stdin --focus`.
    In chat, give the summary, counts per level, `unread_links`, and the
    reviewer's `thread_responses`, each under the verbatim quote of the
    comment it answers.
-7. **Agree.** The user replies on the notes in Hunk ("送る", "削除",
+5. **Agree.** The user replies on the notes in Hunk ("送る", "削除",
    "書き換え: …", or free text) and/or in chat. Read Hunk replies with
    `hunk session comment list --repo <worktree> --type user --json`.
    Settle every finding and every thread response: send or drop, and at
-   which level. The exact wording is the user's to finish in step 9.
-8. **Draft `$RUN/<key>/plan.json`.**
+   which level. The exact wording is the user's to finish in step 7.
+6. **Draft `$RUN/<key>/plan.json`.**
 
    ```json
    {"repo": "owner/repo", "number": 1, "commit_id": "<head_sha from checkout>", "login": "<gh login>",
@@ -101,7 +121,8 @@ and tmux write outside the workspace. Pass `$TMUX_PANE` as `<pane>`.
      the exact comment being acknowledged (its `id`).
    - With only reactions or replies, set `event: COMMENT` and leave `body`
      and `comments` empty. No review is posted then.
-9. **Hand edit.** `bash <skill>/scripts/gh-review-drafts export $RUN/<key>/plan.json $RUN/<key>/drafts.md`,
+7. **Hand edit.** Skip this and step 8 when `comments` and `replies` are both
+   empty (only the review body and reactions); go to step 9. Otherwise `bash <skill>/scripts/gh-review-drafts export $RUN/<key>/plan.json $RUN/<key>/drafts.md`,
    then `tmux-editor-open $RUN/<key>/drafts.md`. Tell the user to edit and
    save it, keep the `gh-review:` marker lines with nothing after `-->`,
    and empty a body to drop that comment or reply (an empty review body on
@@ -110,24 +131,27 @@ and tmux write outside the workspace. Pass `$TMUX_PANE` as `<pane>`.
    Exit 2 from either command means nothing was written; relay its message
    and let the user fix the file. From here on the text is the user's:
    don't reword it.
-10. **Typo check.** Read the imported bodies for misspellings, wrong
+8. **Typo check.** Read the imported bodies for misspellings, wrong
     particles and doubled words only; leave style and markdown structure
     alone. List each as `before → after` in chat, quoting enough of the
     line that it matches one place. Apply only the ones the user OKs, by
     replacing exactly those strings in `drafts.md`, then import again
     (tell the user to reload the file if it is open). With none found, say
     so and move on.
-11. **Confirm.** Show `bash <skill>/scripts/gh-review-submit --dry-run $RUN/<key>/plan.json`
+9. **Confirm.** Show `bash <skill>/scripts/gh-review-submit --dry-run $RUN/<key>/plan.json`
    output in chat and get an explicit OK on it. If `plan.json` changes after
    that for any reason, run the dry-run again and ask again.
-12. **Send.** `bash <skill>/scripts/gh-review-submit $RUN/<key>/plan.json`.
-    - Exit 2: the plan is malformed; nothing was sent. Fix it, then go back to step 11.
+10. **Send.** `bash <skill>/scripts/gh-review-submit $RUN/<key>/plan.json`.
+    - Exit 2: the plan is malformed; nothing was sent. Fix it, then go back to step 9.
     - Exit 3: the PR moved since the review; nothing was sent. Ask whether
-      to review the new commits (back to step 1 with `--since <old head>`).
+      to review the new commits (checkout again with `--since <old head>`, refresh threads and description, delete `$RUN/<key>/findings.json`, run a new first pass for just this PR, and go on from step 1).
     - Exit 5: a request failed; report it. Rerunning resumes without
       double-posting.
 
 ## Finish
+
+If the user stops before the end of the queue, stop the first passes still
+running before cleanup; they work in the worktrees it removes.
 
 `bash <skill>/scripts/gh-review-hunk restore $RUN <pane>`, then
 `bash <skill>/scripts/gh-review-cleanup` to remove the review worktrees
@@ -155,10 +179,11 @@ reviewed drop out, and come back as reacted once someone responds.
 | Mistake | Instead |
 |---------|---------|
 | Posting with `gh api` directly | Always go through `gh-review-submit` (head check, diff-range check, note, resume). |
+| Waiting for one first pass before dispatching the next | Dispatch every reviewer together in "Prepare every PR". |
 | Sending after "looks good" on the findings | The OK has to be on the dry-run payload. |
 | Writing the "sent by Claude" note into `plan.json` | The script adds it; writing it too doubles it. |
 | Running `hunk diff` in your own shell | It's a TUI; the diff pane gets it via `gh-review-hunk open`. |
 | Reviewing every file of a reacted PR | Review the `range` from checkout; the earlier review covered the rest. |
 | Copying repo or company names into `style.md` | It holds abstract traits only. |
 | Summarizing what the author or other reviewers said | Quote it verbatim; summaries lose the tone. |
-| Polishing the user's edited text after import | Only typo fixes they OK'd in step 10 change it. |
+| Polishing the user's edited text after import | Only typo fixes they OK'd in step 8 change it. |

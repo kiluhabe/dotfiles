@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Rebuilds <run-dir>/desc/<key>.md for glow: the description gh-review-list
+# wrote, followed by the PR's failing CI and its comments and reviews from
+# <run-dir>/<key>/threads.json. Run it again once findings.json is in, and the
+# CI section picks up the reviewer's analysis.
+
+if [ $# -ne 2 ]; then
+  echo "usage: gh-review-desc <run-dir> <key>" >&2
+  exit 2
+fi
+RUN="$1"
+KEY="$2"
+LIB="$(cd "$(dirname "$0")" && pwd)/lib"
+DESC="$RUN/desc/$KEY.md"
+BASE="$RUN/$KEY/desc-base.md"
+FINDINGS="$RUN/$KEY/findings.json"
+[ -f "$FINDINGS" ] || FINDINGS=/dev/null
+
+[ -f "$BASE" ] || cp "$DESC" "$BASE"
+{
+  cat "$BASE"
+  jq -n --slurpfile t "$RUN/$KEY/threads.json" --slurpfile f "$FINDINGS" '{threads: $t[0], findings: $f[0]}' |
+    jq -j -f "$LIB/desc-extra.jq"
+} >"$DESC.tmp"
+mv "$DESC.tmp" "$DESC"
