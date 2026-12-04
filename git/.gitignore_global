@@ -25,3 +25,5 @@ service-account*.json
 *.tfstate.backup
 
 docs/superpowers/
+
+**/.claude/.cc-writes/
