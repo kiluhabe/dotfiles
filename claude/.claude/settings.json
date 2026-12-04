@@ -66,6 +66,18 @@
             "command": "~/.agents/hooks/nudge-agent-tier.sh"
           }
         ]
+      },
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "prompt",
+            "model": "claude-haiku-5-5",
+            "continueOnBlock": true,
+            "statusMessage": "Checking the question carries its context",
+            "prompt": "You judge whether a question an AI coding agent is about to ask its user can be answered by someone who has NOT read the conversation. The user only sees what is in tool_input below (each question's text, option labels, descriptions, previews). Text the agent wrote earlier in the chat does not count.\n\nFor EACH question, all three must be present in its own text, descriptions, or previews:\n1. Purpose: why the agent is asking now and what work it blocks.\n2. Decision: what exactly is being decided, in concrete terms.\n3. Material: what the reader needs to choose. Every noun that refers to something in the code, an issue, a PR, or a discussion (e.g. 'the comment', 'this part', '#123') is identified concretely: which file or feature, and what it is. When it refers to an issue, PR, or discussion, say what it is about, what it has to do with this decision, and where it stands NOW (open/merged/decided/abandoned, the current direction). History is not weighted equally with the latest state: old proposals that were superseded are marked as such. Each option says what it implies.\n\nReturn ok:false when any element is missing, vague, or relies on context the reader cannot see. In reason, name the question, the missing element(s), and the concrete fact to add, and tell the agent to put the context inside the question text or option descriptions/previews and call AskUserQuestion again. Write reason in the same language as the questions. Return ok:true when all three are present; do not judge the merit of the options.\n\n$ARGUMENTS"
+          }
+        ]
       }
     ],
     "PostToolUse": [
