@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Prints one TSV row per Claude Code session found under the projects dir,
+# newest first. Each transcript is parsed once and cached by mtime and size,
+# so later runs only re-read the files that changed. Lines that are not valid
+# JSON (a transcript cut off mid-write) are skipped and counted.
+
+PROJECTS="${CLAUDE_PROJECTS_DIR:-$HOME/.claude/projects}"
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/claude-sessions"
+FILES="$CACHE/files"
+mkdir -p "$FILES"
+
+stamp() {
+  stat -f '%m %z' "$1" 2>/dev/null || stat -c '%Y %s' "$1"
+}
+
+# Reads a transcript as raw lines and reduces it to one JSON object.
+# shellcheck disable=SC2016 # jq program, not shell
+PARSE='
+def clean: gsub("[\t\r\n]+"; " ") | sub("^ +"; "") | sub(" +$"; "");
+def cut($n): if length > $n then .[0:$n] + "…" else . end;
+def prompt_text:
+  # A bare command such as /clear or /model says nothing about the work.
+  if test("<command-name>") then
+    ((capture("<command-args>(?<a>[^<]*)</command-args>").a // "") | clean) as $args
+    | select($args != "")
+    | "/" + (capture("<command-name>/?(?<n>[^<]*)</command-name>").n) + " " + $args
+  elif test("^\\s*(<local-command|<system-reminder>|<bash-|<task-notification>|Caveat:|\\[Request interrupted)") then empty
+  else . end
+  | clean | select(length > 0);
+
+reduce (inputs | select(test("\\S")) | (try fromjson catch {__broken: true})) as $r (
+  {unreadable: 0, prompts: [], cwds: [], branch: "", ts: [], last_prompt: "", ai_title: "", pr: null};
+  if ($r | type) != "object" then .unreadable += 1
+  elif $r.__broken then .unreadable += 1
+  else
+    (if ($r.cwd | type) == "string" then .cwds = (if .cwds == [] then [$r.cwd] else [.cwds[0], $r.cwd] end) else . end)
+    | (if ($r.gitBranch | type) == "string" and $r.gitBranch != "" then .branch = $r.gitBranch else . end)
+    | (if ($r.timestamp | type) == "string" then .ts = (if .ts == [] then [$r.timestamp] else [.ts[0], $r.timestamp] end) else . end)
+    | (if $r.type == "user" and ($r.isMeta | not) and ($r.isCompactSummary | not) and ($r.message.content | type) == "string"
+       then .prompts += [$r.message.content | prompt_text] else . end)
+    | (if $r.type == "last-prompt" and ($r.lastPrompt | type) == "string" then .last_prompt = ($r.lastPrompt | clean) else . end)
+    | (if $r.type == "ai-title" and ($r.aiTitle | type) == "string" then .ai_title = ($r.aiTitle | clean) else . end)
+    | (if $r.type == "pr-link" then .pr = $r else . end)
+  end
+)
+| . as $s
+| ([$s.prompts[] | match("https://github\\.com/[^/\\s]+/[^/\\s]+/issues/[0-9]+").string] | first // "") as $issue
+| {
+    id: $id,
+    cwd: ($s.cwds[0] // ""),
+    cwd_now: ($s.cwds[-1] // ""),
+    branch: $s.branch,
+    first_ts: ($s.ts[0] // ""),
+    last_ts: ($s.ts[-1] // ""),
+    first_prompt: (($s.prompts[0] // "") | cut(300)),
+    last_prompt: ((if $s.last_prompt != "" then $s.last_prompt else ($s.prompts[-1] // "") end) | cut(300)),
+    ai_title: ($s.ai_title | cut(300)),
+    pr_url: ($s.pr.prUrl // ""),
+    pr_repo: ($s.pr.prRepository // ""),
+    pr_number: (($s.pr.prNumber // "") | tostring),
+    issue_url: $issue,
+    unreadable: $s.unreadable,
+    prompts: ($s.prompts | length),
+    blob: ([$s.prompts | join(" "),
+            (if $s.pr then "#\($s.pr.prNumber)" else empty end),
+            ($issue | capture("/issues/(?<n>[0-9]+)$").n | "#" + .)] | join(" ") | cut(4000))
+  }
+'
+
+parsed=0
+seen="$CACHE/.seen.$$"
+trap 'rm -f "$seen" "$FILES"/*.tmp.$$' EXIT
+: >"$seen"
+
+for f in "$PROJECTS"/*/*.jsonl; do
+  [ -e "$f" ] || continue
+  id=$(basename "$f" .jsonl)
+  echo "$id" >>"$seen"
+  s=$(stamp "$f")
+  if [ -f "$FILES/$id.stamp" ] && [ -f "$FILES/$id.json" ] && [ "$(<"$FILES/$id.stamp")" = "$s" ]; then
+    continue
+  fi
+  # Written to a temp file and renamed, so a popup indexing at the same time
+  # never reads a half-written cache entry.
+  jq -Rnc --arg id "$id" "$PARSE" <"$f" >"$FILES/$id.json.tmp.$$"
+  mv "$FILES/$id.json.tmp.$$" "$FILES/$id.json"
+  echo "$s" >"$FILES/$id.stamp.tmp.$$"
+  mv "$FILES/$id.stamp.tmp.$$" "$FILES/$id.stamp"
+  parsed=$((parsed + 1))
+done
+
+for c in "$FILES"/*.json; do
+  [ -e "$c" ] || continue
+  id=$(basename "$c" .json)
+  if ! grep -qxF "$id" "$seen"; then
+    rm -f "$c" "$FILES/$id.stamp"
+  fi
+done
+
+if [ "${CLAUDE_SESSION_INDEX_STATS:-}" = 1 ]; then
+  echo "parsed $parsed" >&2
+fi
+
+shopt -s nullglob
+caches=("$FILES"/*.json)
+[ "${#caches[@]}" -gt 0 ] || exit 0
+
+jq -rs '
+  map(select(.prompts > 0))
+  | sort_by(.last_ts) | reverse | .[]
+  | [.id, .last_ts, (.cwd | split("/") | last // ""), .branch,
+     (if .pr_url != "" then "P" else "" end),
+     .cwd, .first_prompt, .last_prompt, .ai_title, .pr_url, .pr_repo, .pr_number,
+     .issue_url, (.unreadable | tostring), (.prompts | tostring), .first_ts, .cwd_now, .blob]
+  | join("\t")
+' "${caches[@]}"
