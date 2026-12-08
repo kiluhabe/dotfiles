@@ -243,6 +243,35 @@ fetch_gh_worker() { # id dir
   finish_job "$2" "$1" 0 "$(printf '%s\n' "${lines[@]}")"
 }
 
+# Opens a new window at the session's launch cwd (where claude --resume finds
+# it), lays it out as txdf and resumes in the agent pane. Always a new window:
+# an existing window's agent may be busy with another session.
+resume() { # id
+  local cwd pane window agent
+  fields "$1"
+  cwd=${F[5]}
+  if [ ! -d "$cwd" ]; then
+    echo "cwd gone: $cwd"
+    exit 1
+  fi
+  pane=$(tmux new-window -c "$cwd" -n "${F[3]:-${F[2]}}" -P -F '#{pane_id}')
+  window=$(tmux display-message -p -t "$pane" '#{window_id}')
+  TMUX_PANE=$pane tmux-default-layout
+  agent=$(tmux list-panes -t "$window" -F '#{pane_id} #{@tmux-default-layout-role}' | awk '$2 == "agent" { print $1; exit }')
+  tmux send-keys -t "${agent:-$pane}" "claude --resume $1" Enter
+}
+
+# fzf transform for enter: close the popup on success, otherwise keep it open
+# and show why in the header.
+enter() { # id
+  local out
+  if out=$("$SELF" --resume "$1" 2>&1); then
+    echo abort
+  else
+    echo "change-header:$(head -n 1 <<<"$out")"
+  fi
+}
+
 case "${1:-}" in
   --preview) preview "$2"; exit 0 ;;
   --list) list; exit 0 ;;
@@ -251,7 +280,8 @@ case "${1:-}" in
   --copy) copy "$2"; exit 0 ;;
   --summarize) start_job summary "$2" summarize_worker; exit 0 ;;
   --fetch-gh) start_job gh "$2" fetch_gh_worker; exit 0 ;;
-  --resume) die "$1 is not implemented" ;;
+  --resume) resume "$2"; exit 0 ;;
+  --enter) enter "$2"; exit 0 ;;
 esac
 
 if [ -z "${TMUX:-}" ]; then
@@ -280,6 +310,7 @@ list | fzf --ansi --layout=reverse --no-hscroll \
   --delimiter='\t' --with-nth=2.. \
   --header="$(header)" \
   --preview="$S --preview {1}" --preview-window=right,55%,wrap \
+  --bind="enter:transform($S --enter {1})" \
   --bind="ctrl-o:execute-silent($S --toggle)+reload($S --list)+transform-header($S --header)" \
   --bind="ctrl-y:execute-silent($S --copy {1})" \
   --bind="ctrl-s:execute-silent($S --summarize {1})+refresh-preview" \

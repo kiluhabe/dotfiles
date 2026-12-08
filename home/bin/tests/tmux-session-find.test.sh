@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016 # stub bodies are single-quoted so they expand when the stub runs
 set -uo pipefail
 
 # Tests for tmux-session-find's subcommands. Pass case names to run only those.
@@ -205,6 +206,59 @@ test_fetch_gh_none() {
   wait_unlocked "$(cache)/gh/$ID1.lock"
   assert_eq "" "$(find "$T" -name gh-calls)" "gh not called"
   assert_eq "no PR/issue found" "$(cat "$(cache)/gh/$ID1.err")" err
+}
+
+stub_tmux() {
+  stub tmux 'case "$1" in
+    new-window) echo %9 ;;
+    display-message) echo @3 ;;
+    list-panes) printf "%%9 watch\n%%10 agent\n" ;;
+  esac'
+  stub tmux-default-layout 'echo "TMUX_PANE=$TMUX_PANE" >>"'"$T"'/layout-env"'
+}
+
+test_resume_refuses_missing_cwd() {
+  local out code
+  write_index cwd="$T/gone"
+  stub_tmux
+  out=$(find_cmd --resume "$ID1" 2>&1)
+  code=$?
+  assert_eq 1 "$code" exit
+  assert_contains "$out" "cwd gone: $T/gone" message
+  if grep -q new-window "$T/tmux-calls" 2>/dev/null; then
+    echo "opened a window"
+    exit 1
+  fi
+}
+
+test_resume_opens_txdf_window() {
+  mkdir "$T/proj"
+  write_index cwd="$T/proj" cwd_now="$T/proj"
+  stub_tmux
+  find_cmd --resume "$ID1"
+  assert_contains "$(cat "$T/tmux-calls")" "new-window -c $T/proj -n feat" new-window
+  assert_eq "TMUX_PANE=%9" "$(cat "$T/layout-env")" layout
+  assert_contains "$(cat "$T/tmux-calls")" "send-keys -t %10 claude --resume $ID1 Enter" send-keys
+}
+
+test_resume_uses_launch_cwd() {
+  mkdir "$T/a" "$T/b"
+  write_index cwd="$T/a" cwd_now="$T/b"
+  stub_tmux
+  find_cmd --resume "$ID1"
+  assert_contains "$(cat "$T/tmux-calls")" "new-window -c $T/a " new-window
+}
+
+test_enter_action() {
+  local ok gone
+  mkdir "$T/proj"
+  stub_tmux
+  write_index cwd="$T/proj"
+  ok=$(find_cmd --enter "$ID1")
+  write_index cwd="$T/gone"
+  gone=$(find_cmd --enter "$ID1")
+  assert_eq "abort" "$ok" success
+  assert_eq "change-header:cwd gone: $T/gone" "$gone" failure
 }
 
 run_all "$@"
