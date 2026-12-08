@@ -69,9 +69,18 @@ alias txsw="tmux-switch"
 alias txdf="tmux-default-layout"
 alias txks="tmux kill-session"
 alias txkw="tmux kill-window"
-alias txbs="tmux new-session -d -c"
 alias txww="tmux-worktree-window"
 alias txaw="tmux-worktree-attach-window"
+
+txbs() {
+  local session
+  session=$(tmux new-session -d -P -F '#{session_name}' -c "$@") || return
+  if [ -n "$TMUX" ]; then
+    tmux switch-client -t "$session"
+  else
+    tmux attach-session -t "$session"
+  fi
+}
 
 # podman stands in for docker
 if command -v podman &>/dev/null; then
