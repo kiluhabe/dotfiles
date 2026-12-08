@@ -101,4 +101,110 @@ test_outside_tmux() {
   assert_contains "$out" "must be run inside tmux" message
 }
 
+wait_unlocked() { # lock file
+  local i
+  for i in $(seq 1 100); do
+    [ -e "$1" ] || return 0
+    sleep 0.1
+  done
+  echo "still locked: $1"
+  exit 1
+}
+
+# Puts stub commands first on PATH. Each records its args and stdin under $T.
+stub() { # name script-body
+  mkdir -p "$T/stub"
+  printf '#!/usr/bin/env bash\necho "$*" >>"%s/%s-calls"\n%s\n' "$T" "$1" "$2" >"$T/stub/$1"
+  chmod +x "$T/stub/$1"
+  export PATH="$T/stub:$PATH"
+}
+
+transcript() { # writes a transcript for ID1 with the given user prompts
+  local f p i=0
+  f=$(session_file -p-myrepo "$ID1")
+  for p in "$@"; do
+    rec_user /p/myrepo feat "$i" "$p" >>"$f"
+    i=$((i + 1))
+  done
+  rec_assistant /p/myrepo "$i" "final answer text" >>"$f"
+}
+
+test_summarize_writes_cache() {
+  write_index
+  transcript "please fix it"
+  stub claude 'cat >"'"$T"'/claude-stdin"; printf "Summary: x\nStatus: y\n"'
+  find_cmd --summarize "$ID1"
+  wait_unlocked "$(cache)/summary/$ID1.lock"
+  assert_eq "$(printf 'Summary: x\nStatus: y')" "$(cat "$(cache)/summary/$ID1.txt")" summary
+  assert_contains "$(cat "$T/claude-stdin")" "please fix it" input
+  assert_contains "$(cat "$T/claude-stdin")" "final answer text" input-assistant
+  assert_contains "$(cat "$T/claude-calls")" "--model haiku" model
+  assert_contains "$(cat "$T/claude-calls")" "--safe-mode" safe-mode
+  assert_contains "$(cat "$T/claude-stdin")" "<transcript>" wrapped
+}
+
+test_summarize_truncates_input() {
+  local a z
+  write_index
+  a=$(printf 'A%.0s' $(seq 25000))
+  z=$(printf 'Z%.0s' $(seq 25000))
+  transcript "HEAD$a" "$z"
+  stub claude 'cat >"'"$T"'/claude-stdin"; echo "Summary: s"'
+  find_cmd --summarize "$ID1"
+  wait_unlocked "$(cache)/summary/$ID1.lock"
+  [ "$(wc -m <"$T/claude-stdin")" -le 30100 ] || {
+    echo "input too long: $(wc -m <"$T/claude-stdin")"
+    exit 1
+  }
+  assert_contains "$(cat "$T/claude-stdin")" "HEAD" head
+  assert_contains "$(cat "$T/claude-stdin")" "final answer text" tail
+}
+
+test_summarize_failure() {
+  write_index
+  transcript "x"
+  stub claude 'echo "auth required" >&2; exit 1'
+  find_cmd --summarize "$ID1"
+  wait_unlocked "$(cache)/summary/$ID1.lock"
+  assert_eq "" "$(find "$(cache)/summary" -name "$ID1.txt")" "no cache"
+  assert_eq "auth required" "$(cat "$(cache)/summary/$ID1.err")" err
+}
+
+test_summarize_skips_when_locked() {
+  write_index
+  transcript "x"
+  stub claude 'echo "Summary: s"'
+  mkdir -p "$(cache)/summary"
+  : >"$(cache)/summary/$ID1.lock"
+  find_cmd --summarize "$ID1"
+  sleep 0.5
+  assert_eq "" "$(find "$T" -name claude-calls)" "claude not called"
+  [ -e "$(cache)/summary/$ID1.lock" ] || {
+    echo "lock removed"
+    exit 1
+  }
+}
+
+test_fetch_gh_pr_and_issue() {
+  write_index pr_repo=o/r pr_number=7 issue_url=https://github.com/o/r/issues/42
+  stub gh 'case "$1" in
+    pr) echo "{\"number\":7,\"title\":\"Fix login\",\"state\":\"OPEN\",\"statusCheckRollup\":[{\"status\":\"COMPLETED\",\"conclusion\":\"SUCCESS\"}]}" ;;
+    issue) echo "{\"number\":42,\"title\":\"Login broken\",\"state\":\"CLOSED\"}" ;;
+  esac'
+  find_cmd --fetch-gh "$ID1"
+  wait_unlocked "$(cache)/gh/$ID1.lock"
+  assert_eq 2 "$(grep -c . "$T/gh-calls")" calls
+  assert_contains "$(cat "$(cache)/gh/$ID1.txt")" "PR #7 Fix login  OPEN  checks: pass" pr
+  assert_contains "$(cat "$(cache)/gh/$ID1.txt")" "Issue #42 Login broken  CLOSED" issue
+}
+
+test_fetch_gh_none() {
+  write_index
+  stub gh 'echo "{}"'
+  find_cmd --fetch-gh "$ID1"
+  wait_unlocked "$(cache)/gh/$ID1.lock"
+  assert_eq "" "$(find "$T" -name gh-calls)" "gh not called"
+  assert_eq "no PR/issue found" "$(cat "$(cache)/gh/$ID1.err")" err
+}
+
 run_all "$@"

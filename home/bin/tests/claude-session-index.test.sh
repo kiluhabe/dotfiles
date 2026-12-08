@@ -171,6 +171,16 @@ test_index_concurrent() {
   done
 }
 
+test_index_picks_up_summary() {
+  rec_user /p/repo main 0 "x" >"$(session_file -p-repo "$ID1")"
+  mkdir -p "$XDG_CACHE_HOME/claude-sessions/summary"
+  printf 'Summary: migrated stylelint\nStatus: CI green\n' >"$XDG_CACHE_HOME/claude-sessions/summary/$ID1.txt"
+  INDEX=$(index)
+  assert_contains "$(field "$ID1" flags)" S flags
+  assert_contains "$(field "$ID1" search_blob)" "migrated stylelint" blob
+  assert_eq "18" "$(row "$ID1" | awk -F'\t' '{print NF}')" columns
+}
+
 make_repo_with_worktree() { # creates $T/myrepo and its worktree $T/wt-feat on branch feat
   git init -q "$T/myrepo"
   git -C "$T/myrepo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init

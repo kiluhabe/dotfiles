@@ -127,7 +127,8 @@ resolve_repo() { # cwd -> "cwd<TAB>repo<TAB>slug<TAB>worktree"
 
 status="$CACHE/.status.$$"
 fresh="$CACHE/.fresh.$$"
-trap 'rm -f "$seen" "$status" "$fresh" "$REPOS.tmp.$$" "$FILES"/*.tmp.$$' EXIT
+sums="$CACHE/.sums.$$"
+trap 'rm -f "$seen" "$status" "$fresh" "$sums" "$REPOS.tmp.$$" "$FILES"/*.tmp.$$' EXIT
 : >"$status"
 : >"$fresh"
 while IFS= read -r cwd; do
@@ -146,13 +147,21 @@ while IFS= read -r cwd; do
   fi
 done < <(jq -r 'select(.prompts > 0) | .cwd' "${caches[@]}" | sort -u)
 
+# Summaries fetched from the popup mark the row and become searchable.
+: >"$sums"
+for s in "$CACHE"/summary/*.txt; do
+  [ -e "$s" ] || continue
+  printf "%s\t%s\n" "$(basename "$s" .txt)" "$(tr "\t\r\n" "   " <"$s")" >>"$sums"
+done
+
 if [ -s "$fresh" ]; then
   cat "$REPOS" "$fresh" >"$REPOS.tmp.$$"
   mv "$REPOS.tmp.$$" "$REPOS"
 fi
 
-jq -rs --rawfile st "$status" '
-  ($st | split("\n") | map(select(length > 0) | split("\t")
+jq -rs --rawfile st "$status" --rawfile sm "$sums" '
+  ($sm | split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: (.[1:] | join(" "))}) | from_entries) as $sum
+  | ($st | split("\n") | map(select(length > 0) | split("\t")
     | {key: .[0], value: {repo: .[1], wt: .[3], gone: .[4]}}) | from_entries) as $m
   | map(select(.prompts > 0) | . + {known: ($m[.cwd] // {repo: "", wt: "0", gone: "1"})})
   | (map(select(.known.repo != "" and .branch != "")) | map({key: .branch, value: .known.repo}) | from_entries) as $by_branch
@@ -163,8 +172,9 @@ jq -rs --rawfile st "$status" '
   | [.id, .last_ts, $repo, .branch,
      ((if .pr_url != "" then "P" else "" end)
       + (if .known.gone == "1" then "G" else "" end)
-      + (if .known.wt == "1" then "W" else "" end)),
+      + (if .known.wt == "1" then "W" else "" end)
+      + (if $sum[.id] then "S" else "" end)),
      .cwd, .first_prompt, .last_prompt, .ai_title, .pr_url, .pr_repo, .pr_number,
-     .issue_url, (.unreadable | tostring), (.prompts | tostring), .first_ts, .cwd_now, .blob]
+     .issue_url, (.unreadable | tostring), (.prompts | tostring), .first_ts, .cwd_now, (if $sum[.id] then .blob + " " + $sum[.id] else .blob end)]
   | join("\t")
 ' "${caches[@]}"
