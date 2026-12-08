@@ -208,6 +208,62 @@ test_fetch_gh_none() {
   assert_eq "no PR/issue found" "$(cat "$(cache)/gh/$ID1.err")" err
 }
 
+test_summarize_survives_popup_close() {
+  local pgid
+  write_index
+  transcript "x"
+  stub claude 'touch "'"$T"'/started"; sleep 1; echo "Summary: kept"'
+  # Job control makes the command a process group leader, like the popup's
+  # pty session; hanging that group up is what closing the popup does.
+  pgid=$(
+    set -m
+    find_cmd --summarize "$ID1" &
+    echo $!
+    wait
+  )
+  for _ in $(seq 1 50); do [ -e "$T/started" ] && break; sleep 0.1; done
+  kill -HUP -- "-$pgid" || {
+    echo "could not hang up group $pgid"
+    exit 1
+  }
+  wait_unlocked "$(cache)/summary/$ID1.lock"
+  assert_eq "Summary: kept" "$(cat "$(cache)/summary/$ID1.txt" 2>/dev/null)" summary
+}
+
+dead_pid() {
+  sleep 0 &
+  local p=$!
+  wait "$p"
+  echo "$p"
+}
+
+test_preview_ignores_stale_lock() {
+  local p
+  write_index
+  mkdir -p "$(cache)/summary"
+  dead_pid >"$(cache)/summary/$ID1.lock"
+  find_cmd --preview "$ID1" >"$T/out" &
+  p=$!
+  sleep 2
+  if kill -0 "$p" 2>/dev/null; then
+    kill "$p"
+    echo "preview still waiting on a dead job's lock"
+    exit 1
+  fi
+  assert_contains "$(cat "$T/out")" "press ctrl-s to summarize" summary
+}
+
+test_summarize_replaces_stale_lock() {
+  write_index
+  transcript "x"
+  stub claude 'echo "Summary: fresh"'
+  mkdir -p "$(cache)/summary"
+  dead_pid >"$(cache)/summary/$ID1.lock"
+  find_cmd --summarize "$ID1"
+  wait_unlocked "$(cache)/summary/$ID1.lock"
+  assert_eq "Summary: fresh" "$(cat "$(cache)/summary/$ID1.txt" 2>/dev/null)" summary
+}
+
 stub_tmux() {
   stub tmux 'case "$1" in
     new-window) echo %9 ;;

@@ -49,11 +49,21 @@ cached_section() { # dir id hint
   fi
 }
 
+# A lock holds its job's PID; a job killed before its trap ran (SIGKILL,
+# reboot) leaves a lock that would otherwise block that row for good. An
+# empty lock is a job still starting up.
+live_lock() { # lock
+  local pid=""
+  [ -e "$1" ] || return 1
+  read -r pid <"$1" 2>/dev/null || true
+  [ -z "$pid" ] || kill -0 "$pid" 2>/dev/null
+}
+
 preview() { # id
   local id=$1 b=$'\e[1m' d=$'\e[2m' r=$'\e[0m' place
   # fzf cancels this preview when the selection moves, so waiting here is
   # how a ctrl-s / ctrl-g fetch shows up as soon as it finishes.
-  while [ -e "$CACHE/summary/$id.lock" ] || [ -e "$CACHE/gh/$id.lock" ]; do
+  while live_lock "$CACHE/summary/$id.lock" || live_lock "$CACHE/gh/$id.lock"; do
     sleep 0.5
   done
   fields "$id"
@@ -147,9 +157,14 @@ start_job() { # kind id worker
   local dir="$CACHE/$1"
   local lock="$dir/$2.lock"
   mkdir -p "$dir"
+  if [ -e "$lock" ] && ! live_lock "$lock"; then rm -f "$lock"; fi
   (set -o noclobber && : >"$lock") 2>/dev/null || return 0
   (
+    # Closing the popup hangs up its process group; the fetch should still
+    # finish and land in the cache.
+    trap '' HUP
     trap 'rm -f "$lock" "$dir/$2.stderr"' EXIT
+    echo "$BASHPID" >"$lock"
     "$3" "$2" "$dir"
   ) </dev/null >/dev/null 2>&1 &
 }
