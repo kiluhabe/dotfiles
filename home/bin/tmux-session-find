@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Lists every Claude Code session from claude-session-index in fzf, with a
+# card preview, on-demand summaries and PR/issue details, and resume into a
+# new txdf window. fzf calls this script back with a subcommand per action.
+#
+# usage: tmux-session-find <origin_pane_id>
+#   run-shell and display-popup do not export TMUX_PANE, so the binding passes
+#   the pane in; ctrl-o narrows the list to that pane's repository.
+
+SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/claude-sessions"
+INDEX="$CACHE/index.tsv"
+
+die() {
+  echo "tmux-session-find: $*" >&2
+  exit 1
+}
+
+# Loads a session's index row into F; column order is claude-session-index's.
+fields() { # id
+  mapfile -t F < <(awk -F'\t' -v id="$1" '$1 == id { for (i = 1; i <= NF; i++) print $i; exit }' "$INDEX")
+  [ "${#F[@]}" -eq 18 ] || die "no session $1 in $INDEX"
+}
+
+when() { # ISO timestamp
+  jq -rn --arg t "$1" 'if $t == "" then "?" else ($t[0:19] + "Z" | fromdate | strflocaltime("%m/%d %H:%M")) end'
+}
+
+repo_of() { # dir
+  local common
+  if common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
+    basename "$(dirname "$common")"
+  else
+    basename "$1"
+  fi
+}
+
+# Prints a fetched section: the cached text, the last failure, or the hint.
+cached_section() { # dir id hint
+  local base="$CACHE/$1/$2"
+  if [ -s "$base.txt" ]; then
+    sed 's/^/  /' "$base.txt"
+  elif [ -s "$base.err" ]; then
+    echo "  failed: $(head -n 1 "$base.err")"
+  else
+    echo "  $3"
+  fi
+}
+
+preview() { # id
+  local id=$1 b=$'\e[1m' d=$'\e[2m' r=$'\e[0m' place
+  # fzf cancels this preview when the selection moves, so waiting here is
+  # how a ctrl-s / ctrl-g fetch shows up as soon as it finishes.
+  while [ -e "$CACHE/summary/$id.lock" ] || [ -e "$CACHE/gh/$id.lock" ]; do
+    sleep 0.5
+  done
+  fields "$id"
+  place=${F[5]}
+  if [[ ${F[4]} == *W* ]]; then place+=" (worktree)"; fi
+  if [[ ${F[4]} == *G* ]]; then place+=" (gone)"; fi
+
+  echo "${b}Location${r}"
+  echo "  repo     ${F[2]}   branch ${F[3]:-?}"
+  echo "  cwd      $place"
+  if [ -n "${F[16]}" ] && [ "${F[16]}" != "${F[5]}" ]; then
+    echo "  last cwd ${F[16]}"
+  fi
+  echo "  when     $(when "${F[15]}") → $(when "${F[1]}")   prompts ${F[14]}"
+  if [ "${F[13]}" != 0 ]; then
+    echo "  ⚠ ${F[13]} unreadable lines"
+  fi
+  echo
+  echo "${b}PR / Issue${r}"
+  if [ -n "${F[11]}" ] || [ -n "${F[12]}" ]; then
+    cached_section gh "$id" "press ctrl-g to fetch"
+    if [ -n "${F[9]}" ]; then echo "  ${d}${F[9]}${r}"; fi
+    if [ -n "${F[12]}" ]; then echo "  ${d}${F[12]}${r}"; fi
+  else
+    echo "  no PR/issue linked"
+  fi
+  echo
+  echo "${b}Summary${r}"
+  cached_section summary "$id" "press ctrl-s to summarize"
+  echo
+  echo "${b}First prompt${r}"
+  echo "  ${F[6]}"
+  echo
+  echo "${b}Last prompt${r}"
+  echo "  ${F[7]}"
+  echo
+  echo "${b}ai-title (ref)${r}"
+  echo "  ${d}${F[8]:-none}${r}"
+}
+
+filter() {
+  if [ -n "${FIND_STATE:-}" ] && [ "$(<"$FIND_STATE")" = repo ]; then
+    echo repo
+  else
+    echo all
+  fi
+}
+
+list() {
+  local repo=""
+  if [ "$(filter)" = repo ]; then repo=${FIND_REPO:-}; fi
+  # The dim tail after the visible columns is the text fzf searches besides
+  # them: prompts and the cached summary. fzf only searches what it shows.
+  jq -rR --arg repo "$repo" '
+    def pad($n): if length >= $n then .[0:$n] else . + (" " * ($n - length)) end;
+    split("\t") | select($repo == "" or .[2] == $repo)
+    | (if .[1] == "" then "--/-- --:--" else (.[1][0:19] + "Z" | fromdate | strflocaltime("%m/%d %H:%M")) end) as $when
+    | ((if (.[4] | test("P")) then "●PR " else "" end)
+       + (if (.[4] | test("S")) then "✎ " else "" end)
+       + (if (.[4] | test("G")) then "✗" else "" end)) as $marks
+    | [.[0],
+       "\($when)  \(.[2] | pad(18))  \(.[3] | pad(30))  \($marks | pad(7))",
+       "\u001b[2m\(.[6])  \(.[7])  \(.[17])\u001b[0m"]
+    | join("\t")
+  ' "$INDEX"
+}
+
+header() {
+  local scope="all repos"
+  if [ "$(filter)" = repo ]; then scope="repo: ${FIND_REPO:-?}"; fi
+  echo "$scope │ enter resume · ctrl-s summarize · ctrl-g PR/issue · ctrl-o this repo · ctrl-y copy"
+}
+
+toggle() {
+  if [ "$(filter)" = all ] && [ -n "${FIND_REPO:-}" ]; then
+    echo repo >"$FIND_STATE"
+  else
+    echo all >"$FIND_STATE"
+  fi
+}
+
+copy() { # id
+  fields "$1"
+  printf 'cd %q && claude --resume %s' "${F[5]}" "$1" | clip
+}
+
+case "${1:-}" in
+  --preview) preview "$2"; exit 0 ;;
+  --list) list; exit 0 ;;
+  --header) header; exit 0 ;;
+  --toggle) toggle; exit 0 ;;
+  --copy) copy "$2"; exit 0 ;;
+  --summarize | --fetch-gh | --resume) die "$1 is not implemented" ;;
+esac
+
+if [ -z "${TMUX:-}" ]; then
+  die "must be run inside tmux"
+fi
+for c in jq fzf; do
+  command -v "$c" >/dev/null || die "$c not found"
+done
+
+ORIGIN="${1:-}"
+FIND_REPO=""
+if [ -n "$ORIGIN" ]; then
+  FIND_REPO=$(repo_of "$(tmux display-message -p -t "$ORIGIN" '#{pane_current_path}')")
+fi
+FIND_STATE=$(mktemp "${TMPDIR:-/tmp}/tmux-session-find.XXXXXX")
+trap 'rm -f "$FIND_STATE" "$INDEX.tmp.$$"' EXIT
+echo all >"$FIND_STATE"
+export FIND_REPO FIND_STATE
+
+mkdir -p "$CACHE"
+"$(dirname "$SELF")/claude-session-index" >"$INDEX.tmp.$$"
+mv "$INDEX.tmp.$$" "$INDEX"
+
+S=$(printf '%q' "$SELF")
+list | fzf --ansi --layout=reverse --no-hscroll \
+  --delimiter='\t' --with-nth=2.. \
+  --header="$(header)" \
+  --preview="$S --preview {1}" --preview-window=right,55%,wrap \
+  --bind="ctrl-o:execute-silent($S --toggle)+reload($S --list)+transform-header($S --header)" \
+  --bind="ctrl-y:execute-silent($S --copy {1})" \
+  --bind="ctrl-s:execute-silent($S --summarize {1})+refresh-preview" \
+  --bind="ctrl-g:execute-silent($S --fetch-gh {1})+refresh-preview" || true
