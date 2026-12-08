@@ -107,11 +107,63 @@ shopt -s nullglob
 caches=("$FILES"/*.json)
 [ "${#caches[@]}" -gt 0 ] || exit 0
 
-jq -rs '
-  map(select(.prompts > 0))
+# repos.tsv remembers what git said about each cwd (cwd, repo, origin slug,
+# worktree 0/1), so a worktree keeps its main repo's name after it is removed
+# and git runs once per cwd rather than on every popup.
+REPOS="$CACHE/repos.tsv"
+touch "$REPOS"
+
+resolve_repo() { # cwd -> "cwd<TAB>repo<TAB>slug<TAB>worktree"
+  local cwd=$1 dirs common gitdir slug=""
+  if dirs=$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir --git-dir 2>/dev/null); then
+    common=$(sed -n 1p <<<"$dirs")
+    gitdir=$(sed -n 2p <<<"$dirs")
+    slug=$(git -C "$cwd" remote get-url origin 2>/dev/null | sed -E 's#\.git$##; s#^.*[:/]([^/:]+/[^/]+)$#\1#') || true
+    printf '%s\t%s\t%s\t%s\n' "$cwd" "$(basename "$(dirname "$common")")" "$slug" "$([ "$common" = "$gitdir" ] && echo 0 || echo 1)"
+  else
+    printf '%s\t%s\t\t0\n' "$cwd" "$(basename "$cwd")"
+  fi
+}
+
+status="$CACHE/.status.$$"
+fresh="$CACHE/.fresh.$$"
+trap 'rm -f "$seen" "$status" "$fresh" "$REPOS.tmp.$$" "$FILES"/*.tmp.$$' EXIT
+: >"$status"
+: >"$fresh"
+while IFS= read -r cwd; do
+  [ -n "$cwd" ] || continue
+  known=$(awk -F'\t' -v c="$cwd" '$1 == c { print; exit }' "$REPOS")
+  if [ -d "$cwd" ]; then
+    if [ -z "$known" ]; then
+      known=$(resolve_repo "$cwd")
+      printf '%s\n' "$known" >>"$fresh"
+    fi
+    printf '%s\t0\n' "$known" >>"$status"
+  elif [ -n "$known" ]; then
+    printf '%s\t1\n' "$known" >>"$status"
+  else
+    printf '%s\t\t\t0\t1\n' "$cwd" >>"$status"
+  fi
+done < <(jq -r 'select(.prompts > 0) | .cwd' "${caches[@]}" | sort -u)
+
+if [ -s "$fresh" ]; then
+  cat "$REPOS" "$fresh" >"$REPOS.tmp.$$"
+  mv "$REPOS.tmp.$$" "$REPOS"
+fi
+
+jq -rs --rawfile st "$status" '
+  ($st | split("\n") | map(select(length > 0) | split("\t")
+    | {key: .[0], value: {repo: .[1], wt: .[3], gone: .[4]}}) | from_entries) as $m
+  | map(select(.prompts > 0) | . + {known: ($m[.cwd] // {repo: "", wt: "0", gone: "1"})})
+  | (map(select(.known.repo != "" and .branch != "")) | map({key: .branch, value: .known.repo}) | from_entries) as $by_branch
   | sort_by(.last_ts) | reverse | .[]
-  | [.id, .last_ts, (.cwd | split("/") | last // ""), .branch,
-     (if .pr_url != "" then "P" else "" end),
+  | (if .known.repo != "" then .known.repo
+     elif $by_branch[.branch] then $by_branch[.branch]
+     else (.cwd | split("/") | last // "") end) as $repo
+  | [.id, .last_ts, $repo, .branch,
+     ((if .pr_url != "" then "P" else "" end)
+      + (if .known.gone == "1" then "G" else "" end)
+      + (if .known.wt == "1" then "W" else "" end)),
      .cwd, .first_prompt, .last_prompt, .ai_title, .pr_url, .pr_repo, .pr_number,
      .issue_url, (.unreadable | tostring), (.prompts | tostring), .first_ts, .cwd_now, .blob]
   | join("\t")

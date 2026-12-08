@@ -171,4 +171,58 @@ test_index_concurrent() {
   done
 }
 
+make_repo_with_worktree() { # creates $T/myrepo and its worktree $T/wt-feat on branch feat
+  git init -q "$T/myrepo"
+  git -C "$T/myrepo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+  git -C "$T/myrepo" worktree add -q "$T/wt-feat" -b feat
+}
+
+test_repo_resolution_worktree() {
+  make_repo_with_worktree
+  rec_user "$T/wt-feat" feat 0 "x" >"$(session_file -wt "$ID1")"
+  INDEX=$(index)
+  assert_eq "myrepo" "$(field "$ID1" repo)" repo
+  assert_contains "$(field "$ID1" flags)" W flags
+}
+
+test_repo_resolution_gone_cached() {
+  make_repo_with_worktree
+  rec_user "$T/wt-feat" feat 0 "x" >"$(session_file -wt "$ID1")"
+  index >/dev/null
+  rm -rf "$T/wt-feat"
+  INDEX=$(index)
+  assert_eq "myrepo" "$(field "$ID1" repo)" repo
+  assert_contains "$(field "$ID1" flags)" G flags
+}
+
+test_repo_resolution_gone_branch() {
+  make_repo_with_worktree
+  rec_user "$T/myrepo" feat 0 "x" >"$(session_file -main "$ID1")"
+  rec_user "$T/never-seen" feat 1 "y" >"$(session_file -gone "$ID2")"
+  INDEX=$(index)
+  assert_eq "myrepo" "$(field "$ID2" repo)" repo
+  assert_contains "$(field "$ID2" flags)" G flags
+}
+
+test_repo_resolution_fallback() {
+  rec_user "$T/nowhere/zzz" lonely 0 "x" >"$(session_file -gone "$ID1")"
+  INDEX=$(index)
+  assert_eq "zzz" "$(field "$ID1" repo)" repo
+  assert_contains "$(field "$ID1" flags)" G flags
+}
+
+test_repo_resolution_cached_once() {
+  local real
+  make_repo_with_worktree
+  rec_user "$T/wt-feat" feat 0 "x" >"$(session_file -wt "$ID1")"
+  real=$(command -v git)
+  mkdir "$T/stub"
+  printf '#!/usr/bin/env bash\necho call >>"%s/git-calls"\nexec "%s" "$@"\n' "$T" "$real" >"$T/stub/git"
+  chmod +x "$T/stub/git"
+  PATH="$T/stub:$PATH" index >/dev/null
+  : >"$T/git-calls"
+  PATH="$T/stub:$PATH" index >/dev/null
+  assert_eq "0" "$(grep -c . "$T/git-calls")" "git calls on second run"
+}
+
 run_all "$@"
