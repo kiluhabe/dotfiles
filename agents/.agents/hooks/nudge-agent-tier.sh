@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Steers subagent routing to the role-based roster.
-# The routable roster is closed: architect / implementer / scout.
+# The routable roster is closed: architect / implementer / scout / mechanical.
 # thinker is also allowed, but it's a direct-dial consultation the user
 # names explicitly for one heavy question — not a role the assistant picks on
 # its own, and deliberately left out of the printed guidance below.
@@ -28,8 +28,8 @@ else
 fi
 
 case "$TYPE" in
-  architect|implementer|scout|thinker) exit 0 ;;
+  architect|implementer|scout|mechanical|thinker) exit 0 ;;
 esac
 
-printf 'BLOCKED by nudge-agent-tier: route by role — implementer / scout (read-only search) / architect (fresh-context review only). Got: %s\nFor reviews: architect, only when the diff exceeds 100 lines (added + deleted) or is hard to reverse; no per-task review.\n' "${TYPE:-<none>}" >&2
+printf 'BLOCKED by nudge-agent-tier: route by role — implementer / scout (read-only search) / mechanical (fully specified file writes) / architect (fresh-context review only). Got: %s\nFor reviews: architect, only when the diff exceeds 100 lines (added + deleted) or is hard to reverse; no per-task review.\n' "${TYPE:-<none>}" >&2
 exit 2

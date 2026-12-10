@@ -75,6 +75,9 @@ restate them here.
 - `implementer`: implementation in an area you haven't read that spans
   several files and needs judgment, and search whose shape you can't
   state up front. Not for code you already hold in context.
+- `mechanical`: fully specified, low-judgment work that writes a file --
+  input, output shape, and path all fixed by you. Bulk transforms or
+  drafts too large to produce cheaply in your own context.
 - `architect`: adversarial review that needs a fresh context, and
   nothing else. Design, synthesis, and escalation stay with you.
 

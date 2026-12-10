@@ -80,23 +80,3 @@ role, symbol, and finding text. Markdown memory text and query text are
 English-only because the current tokenizer is not reliable for Japanese
 natural-language search. Use paths, symbols, alphanumeric keywords, and short
 split English terms.
-
-## Red Flags - STOP
-
-- About to read or grep code without querying memory first? Query first.
-- Treating this as an optional convenience? It is the exploration index.
-- Skipping query because the file seems simple? Query first; then decide.
-- Trusting `role_excerpt` without checking `stale`? Check `stale`.
-- Assuming `stale=false` means source is unnecessary? Read source for edits,
-  line details, behavior claims, and security decisions.
-- Saving just because a file was read? Save only when the save criteria match.
-
-## Rationalization Table
-
-| Excuse | Reality |
-|---|---|
-| Reading directly is faster. | Query is cheap, and a valid role can save thousands of tokens. |
-| The note might be stale, so I should read everything. | Query reports `stale`; forget only stale hits and reread those files. |
-| There probably is no memory, so query is pointless. | Empty output is cheap; a hit is valuable. |
-| Memory exists, so I do not need source. | Memory is an index. Source is the evidence for implementation and correctness. |
-| Saving everything helps future runs. | Obvious notes increase context cost and search noise. |

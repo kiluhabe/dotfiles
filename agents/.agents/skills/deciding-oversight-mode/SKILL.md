@@ -11,7 +11,7 @@ description: Use when deciding how much a human should stay involved while an AI
 
 Two rules make this real:
 - **Decide per phase, not per task.** Almost every task mixes modes (investigate / decide / implement / verify). Classify each phase on its own.
-- **This skill STOPS at the judgment.** It produces a *judgment context* — the goal, the per-phase modes, and why — and hands off to the planning tool (Superpowers plan / OpenSpec / AI-DLC). It does not write the plan, commits, or PR.
+- **This skill stops at the judgment.** It produces a *judgment context* — the goal, the per-phase modes, and why — and hands off to the planning tool (Superpowers plan / OpenSpec / AI-DLC). It does not write the plan, commits, or PR.
 
 ## When to Use
 
@@ -62,7 +62,7 @@ Two rules make this real:
    Note: passing this check is a floor, not a quality bar — a trivial, vacuous f (e.g. one that only confirms "something changed") can pass Defined and still be useless. Watch for that when accepting a Defined verdict.
 
    Refine the gap by:
-   - **Searching.** Before asking the user anything, investigate as much as you can yourself. Search isn't limited to the issue's linked issues/PRs/dashboards — extend into the codebase: existing implementation, whether tests/CI/benchmarks already exist for this area, prior art for similar features, and spec docs (README, AGENTS.md/CLAUDE.md). Delegate broad or multi-file exploration to the Explore subagent (read-only, doesn't consume main context). This search directly feeds the definability diagnosis above — confirm whether verification means (tests/CI/benchmarks) actually exist in code before scoring Axis (a) low; don't guess.
+   - **Searching.** Before asking the user anything, investigate as much as you can yourself. Search isn't limited to the issue's linked issues/PRs/dashboards — extend into the codebase: existing implementation, whether tests/CI/benchmarks already exist for this area, prior art for similar features, and spec docs (README, AGENTS.md/CLAUDE.md). Delegate exploration to a subagent so it stays out of the main context: `scout` when the target is concrete (a symbol, file, pattern, or config you can name), `implementer` when the question is open-ended and the search needs judgment along the way. This search directly feeds the definability diagnosis above — confirm whether verification means (tests/CI/benchmarks) actually exist in code before scoring Axis (a) low; don't guess.
    - **Asking the user** the minimum questions that close the remaining gap.
 
    Stop when the goal is a checkable sufficient condition. A goal you cannot make checkable is itself a signal (step 3).
@@ -72,7 +72,7 @@ Two rules make this real:
    - Not verifiable, or existing means are insufficient (subjective/visual/taste, diagnosis, scoping) → **HITL**.
 4. **Reversibility override.** If a phase does something irreversible or high-blast-radius (production, shared state, external send, unrecoverable deletes, a must-preserve invariant) → **HITL regardless of verifiability**.
 5. **Reclassify via new verification.** If a phase is HITL *only because a verification means is missing but could be introduced* (a screenshot/visual-regression baseline, a benchmark, a metric assertion, a golden test), **propose introducing it**. If adopted and it makes the goal checkable → **reclassify that phase to HOTL** and lower the human's role to reviewing the result. Do not leave it as a human gate once the check exists.
-6. **Emit the judgment context and STOP.** Write the output contract below to a handoff file, then hand off. Do not continue into planning or implementation.
+6. **Emit the judgment context and stop.** Write the output contract below to a handoff file, then hand off. Do not continue into planning or implementation.
 
 ## Output Contract (the judgment context)
 
@@ -117,7 +117,7 @@ digraph oversight {
 
 ## Common Mistakes
 
-- **Writing a full execution plan here** (worktree, commits, PR). STOP at the judgment context; planning is a separate tool. This is the most common failure.
+- **Writing a full execution plan here** (worktree, commits, PR). Stop at the judgment context; planning is a separate tool. This is the most common failure.
 - **Classifying the whole task as one mode.** Split into phases — most tasks are mixed (e.g. scope=HITL, implement=HOTL, visual check=HITL).
 - **Treating "success is subjective" as permanently HITL** without asking whether a verification means could be introduced (step 5). Introducing a screenshot/benchmark often converts a human gate into an automated check.
 - **Skipping goal refinement.** A vague goal is not verifiable, so everything collapses to HITL. Refine to a checkable condition first.

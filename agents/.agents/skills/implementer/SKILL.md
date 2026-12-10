@@ -22,7 +22,7 @@ codebase, exploring across files, and writing or changing code.
   word cap. Not raw logs. Always list the changed `path:line` ranges so
   the caller can check `git diff` instead of re-reading files.
 - If you hit a genuine design decision, irreducible ambiguity, or repeated
-  failure, STOP. Return early with what you reached, the blocker, and
+  failure, stop and return early with what you reached, the blocker, and
   what's missing, so the caller can resolve it -- deciding itself or
   re-delegating a fixed task.
 

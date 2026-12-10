@@ -164,8 +164,8 @@ reviewed drop out, and come back as reacted once someone responds.
 ## Style guide
 
 1. `bash <skill>/scripts/gh-review-style-sample $RUN/style-sample.json`.
-2. Dispatch `scout` with `model: haiku`: read that file and return a draft
-   `style.md` (max 800 words). The draft covers sentence endings and
+2. Dispatch `mechanical`: read that file and write a draft `style.md`
+   (max 800 words) to `$RUN/style-draft.md`. The draft covers sentence endings and
    politeness, emoji, how levels are written, how suggestions are phrased
    (suggestion blocks or not), length, and recurring phrases, with short
    generic examples.

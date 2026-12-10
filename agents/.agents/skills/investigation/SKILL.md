@@ -50,7 +50,7 @@ digraph investigation {
   valid -> dispatch [label="ok"];
   dispatch -> kind;
   kind -> fmtretry [label="output present,\nwrong shape"];
-  kind -> blocker [label="STOP/blocker\nreturned"];
+  kind -> blocker [label="blocker\nreturned"];
   kind -> alldone [label="matches"];
   fmtretry -> stillbad;
   stillbad -> alldone [label="now matches"];
@@ -100,12 +100,12 @@ Before that first parallel dispatch, sanity-check anything all the tasks will sh
 
 Tell every dispatched subagent, as part of the prompt: if a tool errors or returns empty, report the command and its raw output rather than concluding what it means. A subagent cannot tell its own tool failing apart from the thing it was asked about not existing — "directory not found" and "my search tool is broken" look identical from inside a failed call, and only you hold the context (e.g. you already confirmed the path exists) to tell them apart.
 
-Also tell every subagent: cover the whole `question`. Don't return "did not check X" — check it, or return a STOP blocker naming what stops you (access, credentials, runtime, a decision).
+Also tell every subagent: cover the whole `question`. Don't return "did not check X" — check it, or return a blocker naming what stops you (access, credentials, runtime, a decision).
 
 When a result comes back, read it against `question`/`expected_output`/`word_cap` and sort it into exactly one of two buckets:
 
 1. **Wrong shape** (there's an answer, it just doesn't fit — including an answer that leaves part of `question` "not checked" without a blocker): re-dispatch **once**, same tier, same task definition, with the specific deviation spelled out in the prompt. Still wrong → escalate the tier **one step** (scout → implementer → you revise the definition). Do not jump scout straight to a revision — AGENTS.md's "one interface at a time" rules out skipping a rung.
-2. **Blocker returned** (the subagent used its own STOP convention — judgment needed, edit needed, wrong premise): skip the same-tier retry entirely — the task definition itself is the problem, not the execution — and go straight to revising the task definition.
+2. **Blocker returned** (the subagent stopped and returned a blocker — judgment needed, edit needed, wrong premise): skip the same-tier retry entirely — the task definition itself is the problem, not the execution — and go straight to revising the task definition.
 
    Treat the blocker's *stated* cause as a symptom, not a fact. A subagent reporting "this doesn't exist" may really mean "my tool broke" — verify the claim against what you already know before revising the task, and revise from the verified facts, not the subagent's raw self-diagnosis. You may conclude the real fix is a tier change, not a reworded question — that's still judging the task as given, not investigating it.
 
@@ -135,7 +135,7 @@ Keep the output in the chat response. This skill never writes files to the repo.
 ## Common Mistakes
 
 - Skipping straight from scout to a definition revision on a wrong-shape retry failure — go through implementer first.
-- Retrying a blocker-returning task at the same tier — the STOP means the definition is broken; retrying just burns a round for nothing.
+- Retrying a blocker-returning task at the same tier — the blocker means the definition is broken; retrying just burns a round for nothing.
 - "Just quickly checking" something yourself during escalation — that is investigating, and it isn't your job here.
 - Including per-task reject/retry history in the Phase 4 summary — the user wants the answer, not the process.
 - Taking a blocker's stated reason at face value when you already have contradicting information — a subagent cannot distinguish its own tool breaking from the thing it searched for not existing.
