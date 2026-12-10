@@ -14,6 +14,11 @@ Project-specific rules live in each repo's AGENTS.md / CLAUDE.md.
   only. Don't edit files or open a PR in the same turn. State the
   proposed fix and wait for a go-ahead before touching code, even if
   the fix looks obvious or small.
+- When the user asks to clarify a question you put to them, don't ask
+  what they want clarified. Re-ask the same questions at once, each
+  expanded with why you're asking now, what session-local references
+  mean ("this file", "plan 2", findings from this session), and what
+  each option leads to.
 
 ## File search and context economy
 
