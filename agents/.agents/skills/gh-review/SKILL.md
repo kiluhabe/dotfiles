@@ -172,7 +172,7 @@ reviewed drop out, and come back as reacted once someone responds.
 3. Before showing the draft, remove any repository name, URL, person,
    product name, or code fragment from it. Show the draft and save it to
    `~/.cache/gh-review/style.md` only once the user approves. Then delete
-   the sample file.
+   the sample file and the draft file.
 
 ## Common mistakes
 
