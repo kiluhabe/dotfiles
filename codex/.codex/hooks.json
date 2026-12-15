@@ -1,28 +1,6 @@
 {
   "hooks": {
-    "UserPromptSubmit": [
-      {
-        "matcher": "^.*$",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "~/.agents/hooks/agent-watch-state.sh answering",
-            "timeout": 5
-          }
-        ]
-      }
-    ],
     "PreToolUse": [
-      {
-        "matcher": "^.*$",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "~/.agents/hooks/agent-watch-state.sh working",
-            "timeout": 5
-          }
-        ]
-      },
       {
         "matcher": "^Bash$",
         "hooks": [
@@ -53,11 +31,6 @@
             "type": "command",
             "command": "~/.agents/hooks/audit-log.sh codex",
             "timeout": 30
-          },
-          {
-            "type": "command",
-            "command": "~/.agents/hooks/agent-watch-state.sh answering",
-            "timeout": 5
           }
         ]
       }
@@ -66,11 +39,6 @@
       {
         "matcher": "^.*$",
         "hooks": [
-          {
-            "type": "command",
-            "command": "~/.agents/hooks/agent-watch-state.sh idle",
-            "timeout": 5
-          },
           {
             "type": "command",
             "command": "~/.agents/hooks/guard-unverified-report.sh",

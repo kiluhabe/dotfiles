@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Moves a tmux-default-layout window's working panes (editor, diff, shell) onto
-# another directory, typically a git worktree. The watch and agent panes are
+# another directory, typically a git worktree. The sessions and agent panes are
 # left alone: the agent is what asked for the move, or is mid-task.
 
 usage() {

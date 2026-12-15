@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+# Runs claude and clears the pane's @claude-session-id afterwards: the
+# SessionStart hook only ever sets it, so without this a pane that has left
+# claude would still look like it holds the session.
+
+unmark_pane() {
+  if [ -n "${TMUX_PANE:-}" ] && command -v tmux >/dev/null 2>&1; then
+    tmux set-option -p -u -t "$TMUX_PANE" @claude-session-id >/dev/null 2>&1 || true
+  fi
+}
+
+# The SessionStart hook compares its ancestry against this pid so a nested
+# `claude -p` (run by a tool call, same TMUX_PANE) does not overwrite the id.
+export CLAUDE_PANE_PID=$$
+trap unmark_pane EXIT HUP INT TERM
+status=0
+command claude "$@" || status=$?
+exit "$status"

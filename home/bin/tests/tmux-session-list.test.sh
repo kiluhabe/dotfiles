@@ -2,18 +2,21 @@
 # shellcheck disable=SC2016 # stub bodies are single-quoted so they expand when the stub runs
 set -uo pipefail
 
-# Tests for tmux-session-find's subcommands. Pass case names to run only those.
+# Tests for tmux-session-list's subcommands. Pass case names to run only those.
 
 # shellcheck source=/dev/null # lib.sh is checked on its own
 . "$(dirname "$0")/lib.sh"
 
 ID1=11111111-1111-1111-1111-111111111111
+ID2=22222222-2222-2222-2222-222222222222
+ID3=33333333-3333-3333-3333-333333333333
+HOOK=$BIN/../../agents/.agents/hooks/claude-pane-session.sh
 
-find_cmd() { "$BIN/tmux-session-find" "$@"; }
+find_cmd() { "$BIN/tmux-session-list" "$@"; }
 cache() { printf '%s/claude-sessions' "$XDG_CACHE_HOME"; }
 
-# Writes a one-row index.tsv. Arguments override columns as name=value.
-write_index() {
+# Prints one index row. Arguments override columns as name=value.
+index_row() {
   local -A v=(
     [id]=$ID1 [last_ts]=2026-12-01T10:40:00.000Z [repo]=myrepo [branch]=feat [flags]=""
     [cwd]=/p/myrepo [first_prompt]="first words" [last_prompt]="last words" [ai_title]="Some title"
@@ -23,12 +26,18 @@ write_index() {
   local kv out=() c
   for kv in "$@"; do v[${kv%%=*}]=${kv#*=}; done
   for c in "${COLS[@]}"; do out+=("${v[$c]}"); done
-  mkdir -p "$(cache)"
   (
     IFS=$'\t'
     echo "${out[*]}"
-  ) >"$(cache)/index.tsv"
+  )
 }
+
+# Replaces index.tsv with one row; add_index appends another.
+write_index() {
+  mkdir -p "$(cache)"
+  index_row "$@" >"$(cache)/index.tsv"
+}
+add_index() { index_row "$@" >>"$(cache)/index.tsv"; }
 
 test_preview_untouched() {
   local out
@@ -264,57 +273,236 @@ test_summarize_replaces_stale_lock() {
   assert_eq "Summary: fresh" "$(cat "$(cache)/summary/$ID1.txt" 2>/dev/null)" summary
 }
 
+# $T/panes holds the `list-panes -a` rows: pane, window, session, session id.
 stub_tmux() {
+  : >"$T/panes"
   stub tmux 'case "$1" in
-    new-window) echo %9 ;;
     display-message) echo @3 ;;
-    list-panes) printf "%%9 watch\n%%10 agent\n" ;;
+    new-session) printf "\$7\t%%9\n" ;;
+    list-panes) case "$*" in
+      *" -a "*) cat "'"$T"'/panes" ;;
+      *) printf "%%9 sessions\n%%10 agent\n" ;;
+    esac ;;
   esac'
-  stub tmux-default-layout 'echo "TMUX_PANE=$TMUX_PANE" >>"'"$T"'/layout-env"'
+  stub tmux-default-layout 'echo layout >>"'"$T"'/tmux-calls"; echo "TMUX_PANE=$TMUX_PANE ARGS=$1 $2" >>"'"$T"'/layout-env"'
+  export TMUX_PANE=%1
 }
 
-test_resume_refuses_missing_cwd() {
-  local out code
-  write_index cwd="$T/gone"
+# pane window session id [command [role]]; a live txdf agent pane by default.
+pane_row() { printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "${5:-claude}" "${6:-agent}" >>"$T/panes"; }
+
+strip_ansi() { sed $'s/\033\\[[0-9;]*m//g'; }
+
+ago() { jq -nr --argjson d "$1" 'now - $d * 86400 | todate'; }
+
+test_groups_by_date() {
   stub_tmux
-  out=$(find_cmd --resume "$ID1" 2>&1)
-  code=$?
-  assert_eq 1 "$code" exit
-  assert_contains "$out" "cwd gone: $T/gone" message
-  if grep -q new-window "$T/tmux-calls" 2>/dev/null; then
-    echo "opened a window"
+  write_index id=$ID1 last_ts="$(ago 0)" ai_title=today
+  add_index id=$ID2 last_ts="$(ago 1)" ai_title=yesterday
+  add_index id=$ID3 last_ts="$(ago 5)" ai_title=week
+  add_index id=44444444-4444-4444-4444-444444444444 last_ts="$(ago 30)" ai_title=old
+  assert_eq "$(printf '今日\n  today\n昨日\n  yesterday\n過去 7 日\n  week\nそれ以前\n  old')" \
+    "$(find_cmd --list | cut -f2 | strip_ansi)" order
+}
+
+test_title_falls_back() {
+  stub_tmux
+  write_index ai_title="" first_prompt="do the thing"
+  assert_contains "$(find_cmd --list | cut -f2 | strip_ansi)" "  do the thing" title
+}
+
+test_marks_open_sessions() {
+  local here other plain
+  stub_tmux
+  write_index id=$ID1 ai_title=here-title
+  add_index id=$ID2 ai_title=other-title
+  add_index id=$ID3 ai_title=closed-title
+  pane_row %5 @3 main "$ID1"
+  pane_row %6 @4 work "$ID2"
+  here=$(find_cmd --list | grep "^$ID1" | cut -f2)
+  other=$(find_cmd --list | grep "^$ID2" | cut -f2)
+  plain=$(find_cmd --list | grep "^$ID3" | cut -f2)
+  assert_eq $'\e[1;32m● here-title\e[0m' "$here" here
+  assert_eq $'\e[1m▸ other-title\e[0m' "$other" other
+  assert_eq "  closed-title" "$plain" closed
+}
+
+test_enter_open_jumps() {
+  local out calls
+  stub_tmux
+  write_index id=$ID2
+  pane_row %6 @4 work "$ID2"
+  out=$(find_cmd --enter "$ID2")
+  calls=$(<"$T/tmux-calls")
+  assert_eq "" "$out" output
+  assert_contains "$calls" "switch-client -t work" switch
+  assert_contains "$calls" "select-window -t @4" window
+  assert_contains "$calls" "select-pane -t %6" pane
+  case "$calls" in *new-session*)
+    echo "created a session"
+    exit 1
+    ;;
+  esac
+}
+
+test_enter_closed_creates_session() {
+  local verbs calls
+  mkdir "$T/proj"
+  stub_tmux
+  write_index cwd="$T/proj"
+  find_cmd --enter "$ID1"
+  calls=$(<"$T/tmux-calls")
+  assert_eq "TMUX_PANE=%9 ARGS= $T/proj" "$(<"$T/layout-env")" layout-dir
+  verbs=$(grep -E '^(new-session|layout|send-keys|switch-client)' "$T/tmux-calls" | awk '{print $1}')
+  assert_eq "$(printf 'new-session\nlayout\nsend-keys\nswitch-client')" "$verbs" order
+  assert_contains "$calls" "new-session -d -P -F" new-session
+  assert_contains "$calls" "-c $T/proj" cwd
+  assert_contains "$calls" "send-keys -t %10 claude --resume $ID1 Enter" send-keys
+  assert_contains "$calls" 'switch-client -t $7' switch
+}
+
+test_enter_closed_uses_launch_cwd() {
+  mkdir "$T/a" "$T/b"
+  stub_tmux
+  write_index cwd="$T/a" cwd_now="$T/b"
+  find_cmd --enter "$ID1"
+  assert_contains "$(<"$T/tmux-calls")" "-c $T/a" cwd
+}
+
+test_enter_refuses_missing_cwd() {
+  local out
+  stub_tmux
+  write_index cwd="$T/gone"
+  out=$(find_cmd --enter "$ID1")
+  assert_contains "$out" "change-header:all repos  ⚠ cwd gone: $T/gone" message
+  assert_contains "$out" "ctrl-o scope" keeps-keys
+  if grep -q new-session "$T/tmux-calls" 2>/dev/null; then
+    echo "created a session"
     exit 1
   fi
 }
 
-test_resume_opens_txdf_window() {
-  mkdir "$T/proj"
-  write_index cwd="$T/proj" cwd_now="$T/proj"
+test_enter_on_header_noop() {
+  local out
   stub_tmux
-  find_cmd --resume "$ID1"
-  assert_contains "$(cat "$T/tmux-calls")" "new-window -c $T/proj -n feat" new-window
-  assert_eq "TMUX_PANE=%9" "$(cat "$T/layout-env")" layout
-  assert_contains "$(cat "$T/tmux-calls")" "send-keys -t %10 claude --resume $ID1 Enter" send-keys
+  write_index
+  out=$(find_cmd --enter -0)
+  assert_eq "" "$out" output
+  [ ! -e "$T/tmux-calls" ] || {
+    echo "tmux was called: $(<"$T/tmux-calls")"
+    exit 1
+  }
 }
 
-test_resume_uses_launch_cwd() {
-  mkdir "$T/a" "$T/b"
-  write_index cwd="$T/a" cwd_now="$T/b"
+test_cursor_follows_window_session() {
+  local calls
   stub_tmux
-  find_cmd --resume "$ID1"
-  assert_contains "$(cat "$T/tmux-calls")" "new-window -c $T/a " new-window
+  stub curl 'true'
+  write_index id=$ID1 last_ts=2026-12-01T10:00:00.000Z
+  add_index id=$ID2 last_ts=2026-12-01T11:00:00.000Z
+  pane_row %5 @3 main "$ID1"
+  export HERE_STATE=$T/here
+  echo "$ID2" >"$HERE_STATE"
+  find_cmd --tick "$T/sock"
+  calls=$(<"$T/curl-calls")
+  assert_contains "$calls" "reload-sync(" reload
+  assert_contains "$calls" "pos(3)" pos
+  assert_eq "$ID1" "$(<"$HERE_STATE")" state
+  : >"$T/curl-calls"
+  find_cmd --tick "$T/sock"
+  assert_contains "$(<"$T/curl-calls")" "reload-sync(" reload-again
+  case "$(<"$T/curl-calls")" in *pos\(*)
+    echo "moved the cursor without a change"
+    exit 1
+    ;;
+  esac
 }
 
-test_enter_action() {
-  local ok gone
-  mkdir "$T/proj"
+test_cursor_waits_for_indexed_session() {
   stub_tmux
-  write_index cwd="$T/proj"
-  ok=$(find_cmd --enter "$ID1")
-  write_index cwd="$T/gone"
-  gone=$(find_cmd --enter "$ID1")
-  assert_eq "abort" "$ok" success
-  assert_eq "change-header:cwd gone: $T/gone" "$gone" failure
+  stub curl 'true'
+  write_index id=$ID2
+  pane_row %5 @3 main "$ID1"
+  export HERE_STATE=$T/here
+  : >"$HERE_STATE"
+  find_cmd --tick "$T/sock"
+  case "$(<"$T/curl-calls")" in *pos\(*)
+    echo "moved to a session that is not indexed"
+    exit 1
+    ;;
+  esac
+  assert_eq "" "$(<"$HERE_STATE")" "state kept for retry"
+  add_index id=$ID1
+  find_cmd --tick "$T/sock"
+  assert_contains "$(<"$T/curl-calls")" "pos(" pos
+  assert_eq "$ID1" "$(<"$HERE_STATE")" state
+}
+
+test_cursor_stays_while_querying() {
+  stub_tmux
+  stub curl 'case "$*" in *" -d "*) ;; *) echo "{\"query\":\"abc\"}" ;; esac'
+  write_index id=$ID1
+  pane_row %5 @3 main "$ID1"
+  export HERE_STATE=$T/here
+  : >"$HERE_STATE"
+  find_cmd --tick "$T/sock"
+  case "$(<"$T/curl-calls")" in *pos\(*)
+    echo "moved the cursor during a query"
+    exit 1
+    ;;
+  esac
+  assert_eq "" "$(<"$HERE_STATE")" "state kept for retry"
+}
+
+test_tick_refreshes_index() {
+  stub_tmux
+  stub curl 'true'
+  write_index id=$ID1
+  export HERE_STATE=$T/here
+  : >"$HERE_STATE"
+  echo 5 >"$HERE_STATE.ticks"
+  find_cmd --tick "$T/sock"
+  assert_eq "" "$(<"$(cache)/index.tsv")" "index rebuilt from the (empty) projects dir"
+}
+
+test_open_needs_live_claude() {
+  stub_tmux
+  write_index id=$ID1 ai_title=t
+  pane_row %5 @4 main "$ID1" zsh
+  assert_eq "  t" "$(find_cmd --list | grep "^$ID1" | cut -f2)" stale
+}
+
+test_here_needs_agent_role() {
+  stub_tmux
+  write_index id=$ID1 ai_title=t
+  pane_row %5 @3 main "$ID1" claude shell
+  assert_eq $'\e[1m▸ t\e[0m' "$(find_cmd --list | grep "^$ID1" | cut -f2)" other-role
+}
+
+test_hook_skips_nested_claude() {
+  printf '#!/usr/bin/env bash\nn=$1; shift\nif [ "$n" -gt 0 ]; then "$0" $((n - 1)) "$@"; else "$@"; fi\ntrue\n' >"$T/nest"
+  chmod +x "$T/nest"
+  stub tmux 'true'
+  echo '{"session_id":"x"}' | CLAUDE_PANE_PID=$BASHPID TMUX_PANE=%4 "$T/nest" 1 "$HOOK"
+  assert_contains "$(<"$T/tmux-calls")" "@claude-session-id x" direct
+  rm "$T/tmux-calls"
+  echo '{"session_id":"x"}' | CLAUDE_PANE_PID=$BASHPID TMUX_PANE=%4 "$T/nest" 3 "$HOOK"
+  [ ! -e "$T/tmux-calls" ] || {
+    echo "a nested claude overwrote the pane's session"
+    exit 1
+  }
+}
+
+test_pane_session_hook() {
+  stub tmux 'true'
+  echo '{"session_id":"x"}' | TMUX_PANE=%4 "$HOOK"
+  assert_eq "set-option -p -t %4 @claude-session-id x" "$(<"$T/tmux-calls")" set
+  rm "$T/tmux-calls"
+  echo '{"session_id":"x"}' | env -u TMUX_PANE "$HOOK"
+  [ ! -e "$T/tmux-calls" ] || {
+    echo "tmux was called without a pane"
+    exit 1
+  }
 }
 
 run_all "$@"

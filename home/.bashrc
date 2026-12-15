@@ -61,8 +61,8 @@ esac
 export CLAUDE_CODE_ENABLE_TELEMETRY=1
 
 #aliases
-alias claude='_agent-watch-agent claude'
-alias codex='_agent-watch-agent codex --profile default'
+alias claude='_claude-pane'
+alias codex='codex --profile default'
 alias xcopy='xsel --clipboard --input'
 alias tx="tmux -u"
 alias txsw="tmux-switch"
