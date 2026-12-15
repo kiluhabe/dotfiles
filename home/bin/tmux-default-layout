@@ -9,14 +9,16 @@ DIR="${2:-$PWD}"
 # leaves the cursor in the top-left working pane.
 layout() {
   local LIST="$1"
-  local TL R BL D WINDOW
+  local TL R BL D SW WINDOW
   WINDOW=$(tmux display-message -p -t "$LIST" '#{window_id}')
   TL=$(tmux split-window -h -t "$LIST" -l 90% -c "$DIR" -P -F '#{pane_id}')
   R=$(tmux split-window -h -t "$TL" -c "$DIR" -P -F '#{pane_id}')
   BL=$(tmux split-window -v -t "$TL" -c "$DIR" -P -F '#{pane_id}')
   D=$(tmux split-window -v -t "$R" -c "$DIR" -P -F '#{pane_id}')
+  SW=$(tmux split-window -v -t "$LIST" -l 30% -c "$DIR" -P -F '#{pane_id}')
 
   tmux set-option -p -t "$LIST" @tmux-default-layout-role sessions
+  tmux set-option -p -t "$SW" @tmux-default-layout-role tmux-sessions
   tmux set-option -p -t "$TL" @tmux-default-layout-role agent
   tmux set-option -p -t "$R" @tmux-default-layout-role editor
   tmux set-option -p -t "$BL" @tmux-default-layout-role shell
@@ -28,6 +30,7 @@ layout() {
   tmux set-option -p -t "$D" @tmux-default-layout-home "$WINDOW"
 
   tmux send-keys -t "$LIST" 'tmux-session-list' Enter
+  tmux send-keys -t "$SW" 'tmux-session-switch' Enter
   if command -v nvim >/dev/null 2>&1; then
     tmux send-keys -t "$R" 'nvim .' Enter
   else

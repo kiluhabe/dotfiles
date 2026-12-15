@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Lists tmux sessions in fzf for the txdf sessions slot; Enter switches the
+# client to the selected one. The session this pane lives in is marked. A
+# background loop reloads the list every 2s, only when it changed: fzf drops
+# keys pressed while a reload runs.
+# usage: tmux-session-switch [--list]
+
+die() {
+  echo "tmux-session-switch: $*" >&2
+  exit 1
+}
+
+list() {
+  local here
+  here=$(tmux display-message -p -t "${TMUX_PANE:-}" '#{session_id}' 2>/dev/null || true)
+  tmux list-sessions -F $'#{session_id}\t#{session_name}\t#{session_windows}\t#{pane_current_path}' 2>/dev/null |
+    awk -F'\t' -v here="$here" -v home="$HOME" '{
+      mark = ($1 == here) ? "\033[1;32m● " $2 "\033[0m" : "  " $2
+      dir = $4; sub(/\/$/, "", dir)
+      if (index(dir, home) == 1) dir = "~" substr(dir, length(home) + 1)
+      printf "%s\t%s \033[2m%sw · %s\033[0m\n", $1, mark, $3, dir
+    }' || true
+}
+
+# The session's windows, then what its active window shows right now: the
+# txdf agent pane when there is one, otherwise the active pane.
+preview() { # session id
+  local target
+  tmux list-windows -t "$1" -F '#{window_name}|#{?window_active,● ,  }#{window_index} #{window_name} (#{window_panes} panes)' |
+    awk -F'|' '$1 != "_park" { print $2 }'
+  printf '\n'
+  target=$(tmux list-panes -t "$1" -F '#{pane_id} #{@tmux-default-layout-role}' |
+    awk '$2 == "agent" && !f { print $1; f = 1 }')
+  tmux capture-pane -e -p -t "${target:-$1}"
+}
+
+popup() { # session id
+  tmux display-popup -t "$TMUX_PANE" -w 80% -h 80% -E \
+    "$(printf '%q' "$0") --preview $(printf '%q' "$1") | less -R"
+}
+
+case "${1:-}" in
+  --list) list; exit 0 ;;
+  --preview) preview "$2"; exit 0 ;;
+  --popup) popup "$2"; exit 0 ;;
+esac
+
+[ -n "${TMUX_PANE:-}" ] || die "run inside a tmux pane"
+for cmd in fzf curl; do
+  command -v "$cmd" >/dev/null 2>&1 || die "$cmd not found"
+done
+
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/tss.XXXXXX")
+SOCK=$WORK/fzf.sock
+ROWS=$WORK/rows
+trap 'if [ -n "${POLLER:-}" ]; then kill "$POLLER" 2>/dev/null; fi; rm -rf "$WORK"' EXIT
+
+(
+  while sleep 2; do
+    list >"$ROWS.new"
+    if cmp -s "$ROWS.new" "$ROWS"; then
+      rm -f "$ROWS.new"
+    else
+      mv "$ROWS.new" "$ROWS"
+      curl -s --unix-socket "$SOCK" http://localhost -d "reload-sync(cat $(printf '%q' "$ROWS"))" >/dev/null || true
+    fi
+  done
+) &
+POLLER=$!
+
+list | tee "$ROWS" | fzf --ansi --layout=reverse --no-hscroll --track --id-nth=1 \
+  --listen="$SOCK" \
+  --delimiter='\t' --with-nth=2.. \
+  --header='tmux sessions · enter switch · tab preview' \
+  --bind='enter:execute-silent(tmux switch-client -t {1})' \
+  --bind="tab:execute-silent($(printf '%q' "$0") --popup {1})" || true
