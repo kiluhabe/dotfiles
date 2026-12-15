@@ -285,10 +285,12 @@ stub_tmux() {
     esac ;;
   esac'
   stub tmux-default-layout 'echo layout >>"'"$T"'/tmux-calls"; echo "TMUX_PANE=$TMUX_PANE ARGS=$1 $2" >>"'"$T"'/layout-env"'
+  # `ps -t TTY -o comm=`: a pane row's tty field doubles as the command on it.
+  stub ps 'echo "$2"'
   export TMUX_PANE=%1
 }
 
-# pane window session id [command [role]]; a live txdf agent pane by default.
+# pane window session id [command-on-tty [role]]; a live txdf agent pane by default.
 pane_row() { printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "${5:-claude}" "${6:-agent}" >>"$T/panes"; }
 
 strip_ansi() { sed $'s/\033\\[[0-9;]*m//g'; }
@@ -374,7 +376,7 @@ test_enter_refuses_missing_cwd() {
   stub_tmux
   write_index cwd="$T/gone"
   out=$(find_cmd --enter "$ID1")
-  assert_contains "$out" "change-header:all repos  ⚠ cwd gone: $T/gone" message
+  assert_contains "$out" "change-header:repo: all  ⚠ cwd gone: $T/gone" message
   assert_contains "$out" "ctrl-o scope" keeps-keys
   if grep -q new-session "$T/tmux-calls" 2>/dev/null; then
     echo "created a session"
@@ -406,16 +408,19 @@ test_cursor_follows_window_session() {
   find_cmd --tick "$T/sock"
   calls=$(<"$T/curl-calls")
   assert_contains "$calls" "reload-sync(" reload
-  assert_contains "$calls" "pos(3)" pos
-  assert_eq "$ID1" "$(<"$HERE_STATE")" state
-  : >"$T/curl-calls"
-  find_cmd --tick "$T/sock"
-  assert_contains "$(<"$T/curl-calls")" "reload-sync(" reload-again
-  case "$(<"$T/curl-calls")" in *pos\(*)
-    echo "moved the cursor without a change"
+  case "$calls" in *pos\(*)
+    echo "chained pos after reload-sync, which fzf skips under --track"
     exit 1
     ;;
   esac
+  assert_eq "$ID2" "$(<"$HERE_STATE")" "state kept until the move is sent"
+  : >"$T/curl-calls"
+  find_cmd --tick "$T/sock"
+  assert_contains "$(<"$T/curl-calls")" "pos(3)" pos
+  assert_eq "$ID1" "$(<"$HERE_STATE")" state
+  : >"$T/curl-calls"
+  find_cmd --tick "$T/sock"
+  assert_eq "" "$(<"$T/curl-calls")" "no reload or move when nothing changed"
 }
 
 test_cursor_waits_for_indexed_session() {
@@ -433,6 +438,8 @@ test_cursor_waits_for_indexed_session() {
   esac
   assert_eq "" "$(<"$HERE_STATE")" "state kept for retry"
   add_index id=$ID1
+  find_cmd --tick "$T/sock"
+  : >"$T/curl-calls"
   find_cmd --tick "$T/sock"
   assert_contains "$(<"$T/curl-calls")" "pos(" pos
   assert_eq "$ID1" "$(<"$HERE_STATE")" state

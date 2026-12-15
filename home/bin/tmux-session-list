@@ -3,7 +3,7 @@ set -euo pipefail
 
 # The txdf sessions pane: Claude Code sessions from claude-session-index grouped
 # by date in fzf, marking the ones open in a tmux pane. Enter jumps to the pane
-# or resumes the session in a new txdf tmux session; ctrl-v shows the detail
+# or resumes the session in a new txdf tmux session; tab shows the detail
 # card, ctrl-s / ctrl-g fetch a summary / PR and issue state. fzf calls this
 # script back with a subcommand per action.
 #
@@ -114,12 +114,17 @@ filter() {
 }
 
 # One row per pane running a Claude session: pane, window, tmux session, id,
-# command, layout role. The option outlives a crash or exec, so a pane whose
-# foreground command is no longer claude (its title is a version number or
-# node) does not count as open.
+# tty, layout role. The option outlives a crash or exec, so the pane only
+# counts while a claude process is still on its tty. pane_current_command
+# can't tell: under _claude-pane the foreground leader is the wrapper's bash.
 open_panes() {
-  tmux list-panes -a -F $'#{pane_id}\t#{window_id}\t#{session_name}\t#{@claude-session-id}\t#{pane_current_command}\t#{@tmux-default-layout-role}' 2>/dev/null |
-    awk -F'\t' '$4 != "" && $5 ~ /^(claude|node|[0-9]+(\.[0-9]+)+)$/' || true
+  local pane win sess id tty role
+  tmux list-panes -a -F $'#{pane_id}\t#{window_id}\t#{session_name}\t#{@claude-session-id}\t#{pane_tty}\t#{@tmux-default-layout-role}' 2>/dev/null |
+    awk -F'\t' '$4 != ""' |
+    while IFS=$'\t' read -r pane win sess id tty role; do
+      ps -t "${tty#/dev/}" -o comm= 2>/dev/null | grep -E '(^|/)(claude|node|[0-9]+(\.[0-9]+)+)$' >/dev/null || continue
+      printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$pane" "$win" "$sess" "$id" "$tty" "$role"
+    done || true
 }
 
 here_window() {
@@ -132,7 +137,7 @@ here_window() {
 here_session() {
   local win
   win=$(here_window)
-  open_panes | awk -F'\t' -v w="$win" '$2 == w && $6 == "agent" { print $4; exit }'
+  open_panes | awk -F'\t' -v w="$win" '$2 == w && $6 == "agent" && !f { print $4; f = 1 }'
 }
 
 list() {
@@ -170,14 +175,14 @@ list() {
 
 # Line number of the session in the unfiltered-by-query list, for fzf pos().
 position_of() { # id
-  list | awk -F'\t' -v id="$1" '$1 == id { print NR; exit }'
+  list | awk -F'\t' -v id="$1" '$1 == id && !f { print NR; f = 1 }'
 }
 
 header() { # [message]
-  local scope="all repos"
+  local scope="repo: all"
   if [ "$(filter)" = repo ]; then scope="repo: ${FIND_REPO:-?}"; fi
   scope+=${1:+"  ⚠ $1"}
-  printf '%s\nctrl-o scope · ctrl-v detail · ctrl-s summarize · ctrl-g PR/issue · ctrl-y copy\n' "$scope"
+  printf '%s\nctrl-o scope · tab detail · ctrl-s summarize · ctrl-g PR/issue · ctrl-y copy\n' "$scope"
 }
 
 toggle() {
@@ -204,15 +209,25 @@ refresh_index() {
 # it away from where the user is looking. The move waits until the session is
 # in the list and the query is empty, since pos() counts rows of the unfiltered
 # list; HERE_STATE is only advanced once the move is sent.
+# fzf drops keys pressed while a reload runs, so the tick reloads only when the
+# list changed, and from a prebuilt file so the reload itself is quick.
+# With --track, fzf skips actions chained after reload-sync, so a tick that
+# reloads leaves the cursor move to the next tick.
 tick() { # fzf socket
-  local here action pos query n
-  read -r n <"$HERE_STATE.ticks" 2>/dev/null || n=0
+  local here action="" pos query n rows=$HERE_STATE.rows
+  read -r n 2>/dev/null <"$HERE_STATE.ticks" || n=0
   n=$((n + 1))
   echo "$n" >"$HERE_STATE.ticks"
   if [ $((n % 6)) -eq 0 ]; then refresh_index; fi
   here=$(here_session)
-  action="reload-sync($(printf '%q' "$SELF") --list)"
-  if [ "$here" != "$(<"$HERE_STATE")" ]; then
+  list >"$rows.new"
+  if cmp -s "$rows.new" "$rows"; then
+    rm -f "$rows.new"
+  else
+    mv "$rows.new" "$rows"
+    action="reload-sync(cat $(printf '%q' "$rows"))"
+  fi
+  if [ -z "$action" ] && [ "$here" != "$(<"$HERE_STATE")" ]; then
     if [ -z "$here" ]; then
       echo >"$HERE_STATE"
     else
@@ -220,11 +235,11 @@ tick() { # fzf socket
       query=$(curl -s --unix-socket "$1" 'http://localhost?limit=0' | jq -r '.query // ""' 2>/dev/null || true)
       if [ -n "$pos" ] && [ -z "$query" ]; then
         echo "$here" >"$HERE_STATE"
-        action+="+pos($pos)"
+        action+="${action:++}pos($pos)"
       fi
     fi
   fi
-  curl -s --unix-socket "$1" http://localhost -d "$action" >/dev/null || true
+  [ -n "$action" ] && curl -s --unix-socket "$1" http://localhost -d "$action" >/dev/null || true
 }
 
 copy() { # id
@@ -345,7 +360,7 @@ fetch_gh_worker() { # id dir
 # way txbs does, lays it out as txdf and resumes in the agent pane.
 go() { # id
   local line pane window session cwd agent
-  line=$(open_panes | awk -F'\t' -v id="$1" '$4 == id { print; exit }')
+  line=$(open_panes | awk -F'\t' -v id="$1" '$4 == id && !f { print; f = 1 }')
   if [ -n "$line" ]; then
     IFS=$'\t' read -r pane window session _ <<<"$line"
     tmux switch-client -t "$session"
@@ -361,7 +376,7 @@ go() { # id
   fi
   IFS=$'\t' read -r session pane < <(tmux new-session -d -P -F $'#{session_id}\t#{pane_id}' -c "$cwd")
   TMUX_PANE=$pane tmux-default-layout "" "$cwd"
-  agent=$(tmux list-panes -t "$session" -F '#{pane_id} #{@tmux-default-layout-role}' | awk '$2 == "agent" { print $1; exit }')
+  agent=$(tmux list-panes -t "$session" -F '#{pane_id} #{@tmux-default-layout-role}' | awk '$2 == "agent" && !f { print $1; f = 1 }')
   tmux send-keys -t "${agent:-$pane}" "claude --resume $1" Enter
   tmux switch-client -t "$session"
 }
@@ -407,8 +422,8 @@ FIND_REPO=$(repo_of "$(tmux display-message -p -t "$TMUX_PANE" '#{pane_current_p
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/tsl.XXXXXX")
 FIND_STATE=$WORK/scope
 HERE_STATE=$WORK/here
-SOCK=$WORK/s
-trap 'kill "${POLLER:-0}" 2>/dev/null; rm -rf "$WORK" "$INDEX.tmp.$$"' EXIT
+SOCK=$WORK/fzf.sock
+trap 'if [ -n "${POLLER:-}" ]; then kill "$POLLER" 2>/dev/null; fi; rm -rf "$WORK" "$INDEX.tmp.$$"' EXIT
 echo repo >"$FIND_STATE"
 export FIND_REPO FIND_STATE HERE_STATE
 
@@ -423,14 +438,14 @@ if [ -n "$here" ]; then pos=$(position_of "$here"); fi
 POLLER=$!
 
 S=$(printf '%q' "$SELF")
-list | fzf --ansi --layout=reverse --no-hscroll --track --id-nth=1 \
+list | tee "$HERE_STATE.rows" | fzf --ansi --layout=reverse --no-hscroll --track --id-nth=1 \
   --listen="$SOCK" \
   --delimiter='\t' --with-nth=2.. \
   --header="$(header)" \
   ${pos:+--bind="load:pos($pos)+unbind(load)"} \
   --bind="enter:transform($S --enter {1})" \
-  --bind="ctrl-o:execute-silent($S --toggle)+reload-sync($S --list)+transform-header($S --header)" \
-  --bind="ctrl-v:execute-silent($S --popup {1})" \
+  --bind="ctrl-o:execute-silent($S --toggle)+transform-header($S --header)+reload-sync($S --list | tee $(printf '%q' "$HERE_STATE.rows"))" \
+  --bind="tab:execute-silent($S --popup {1})" \
   --bind="ctrl-y:execute-silent($S --copy {1})" \
   --bind="ctrl-s:execute-silent($S --summarize {1})" \
   --bind="ctrl-g:execute-silent($S --fetch-gh {1})" || true
