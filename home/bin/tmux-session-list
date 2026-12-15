@@ -13,6 +13,7 @@ set -euo pipefail
 SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/claude-sessions"
 INDEX="$CACHE/index.tsv"
+CLAUDE_SESSIONS="${CLAUDE_SESSIONS_DIR:-$HOME/.claude/sessions}"
 
 die() {
   echo "tmux-session-list: $*" >&2
@@ -117,14 +118,32 @@ filter() {
 # tty, layout role. The option outlives a crash or exec, so the pane only
 # counts while a claude process is still on its tty. pane_current_command
 # can't tell: under _claude-pane the foreground leader is the wrapper's bash.
+# The hook's @claude-session-id comes first: it follows /resume and /clear.
+# Panes whose claude predates the hook fall back to the pid file claude keeps
+# under ~/.claude/sessions. One ps and one jq cover every pane, since this runs
+# a few times per tick. Fields are split on \x1f, not a tab: an empty option
+# would otherwise shift the columns.
 open_panes() {
-  local pane win sess id tty role
-  tmux list-panes -a -F $'#{pane_id}\t#{window_id}\t#{session_name}\t#{@claude-session-id}\t#{pane_tty}\t#{@tmux-default-layout-role}' 2>/dev/null |
-    awk -F'\t' '$4 != ""' |
-    while IFS=$'\t' read -r pane win sess id tty role; do
-      ps -t "${tty#/dev/}" -o comm= 2>/dev/null | grep -E '(^|/)(claude|node|[0-9]+(\.[0-9]+)+)$' >/dev/null || continue
-      printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$pane" "$win" "$sess" "$id" "$tty" "$role"
-    done || true
+  local procs ids
+  procs=$(ps -A -o pid=,tty=,comm= 2>/dev/null |
+    awk '$3 ~ /(^|\/)(claude|node|[0-9]+(\.[0-9]+)+)$/ { print $1 "\t" $2 }' || true)
+  ids=$(jq -r 'select(.kind == "interactive") | "\(.pid)\t\(.sessionId)"' \
+    "$CLAUDE_SESSIONS"/*.json 2>/dev/null || true)
+  tmux list-panes -a -F $'#{pane_id}\x1f#{window_id}\x1f#{session_name}\x1f#{@claude-session-id}\x1f#{pane_tty}\x1f#{@tmux-default-layout-role}' 2>/dev/null |
+    PROCS=$procs IDS=$ids awk -F $'\x1f' '
+      BEGIN {
+        n = split(ENVIRON["PROCS"], rows, "\n")
+        for (i = 1; i <= n; i++) if (split(rows[i], f, "\t") == 2) { live[f[2]] = 1; pids[f[2]] = pids[f[2]] " " f[1] }
+        n = split(ENVIRON["IDS"], rows, "\n")
+        for (i = 1; i <= n; i++) if (split(rows[i], f, "\t") == 2) sid[f[1]] = f[2]
+      }
+      {
+        tty = $5; sub(/^\/dev\//, "", tty)
+        if (!(tty in live)) next
+        id = $4
+        if (id == "") { k = split(pids[tty], p, " "); for (i = 1; i <= k && id == ""; i++) if (p[i] in sid) id = sid[p[i]] }
+        if (id != "") printf "%s\t%s\t%s\t%s\t%s\t%s\n", $1, $2, $3, id, $5, $6
+      }' || true
 }
 
 here_window() {

@@ -273,7 +273,7 @@ test_summarize_replaces_stale_lock() {
   assert_eq "Summary: fresh" "$(cat "$(cache)/summary/$ID1.txt" 2>/dev/null)" summary
 }
 
-# $T/panes holds the `list-panes -a` rows: pane, window, session, session id.
+# $T/panes holds the `list-panes -a` rows (\x1f-separated): pane, window, session, session id.
 stub_tmux() {
   : >"$T/panes"
   stub tmux 'case "$1" in
@@ -285,13 +285,15 @@ stub_tmux() {
     esac ;;
   esac'
   stub tmux-default-layout 'echo layout >>"'"$T"'/tmux-calls"; echo "TMUX_PANE=$TMUX_PANE ARGS=$1 $2" >>"'"$T"'/layout-env"'
-  # `ps -t TTY -o comm=`: a pane row's tty field doubles as the command on it.
-  stub ps 'echo "$2"'
+  # `ps -A -o pid=,tty=,comm=`: each pane row's tty field doubles as the command
+  # on it, with the row number as its pid.
+  stub ps 'awk -F"\037" "{ print NR, \$5, \$5 }" "'"$T"'/panes"'
+  export CLAUDE_SESSIONS_DIR=$T/sessions
   export TMUX_PANE=%1
 }
 
 # pane window session id [command-on-tty [role]]; a live txdf agent pane by default.
-pane_row() { printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "${5:-claude}" "${6:-agent}" >>"$T/panes"; }
+pane_row() { printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' "$1" "$2" "$3" "$4" "${5:-claude}" "${6:-agent}" >>"$T/panes"; }
 
 strip_ansi() { sed $'s/\033\\[[0-9;]*m//g'; }
 
@@ -477,6 +479,35 @@ test_open_needs_live_claude() {
   write_index id=$ID1 ai_title=t
   pane_row %5 @4 main "$ID1" zsh
   assert_eq "  t" "$(find_cmd --list | grep "^$ID1" | cut -f2)" stale
+}
+
+test_open_from_claude_pid_file() {
+  stub_tmux
+  write_index id=$ID1 ai_title=t
+  pane_row %5 @4 main "" claude
+  mkdir -p "$CLAUDE_SESSIONS_DIR"
+  echo '{"pid":1,"sessionId":"'"$ID1"'","kind":"interactive"}' >"$CLAUDE_SESSIONS_DIR/1.json"
+  assert_eq $'\e[1m▸ t\e[0m' "$(find_cmd --list | grep "^$ID1" | cut -f2)" pid-file
+}
+
+test_pid_file_needs_interactive() {
+  stub_tmux
+  write_index id=$ID1 ai_title=t
+  pane_row %5 @4 main "" claude
+  mkdir -p "$CLAUDE_SESSIONS_DIR"
+  echo '{"pid":1,"sessionId":"'"$ID1"'","kind":"print"}' >"$CLAUDE_SESSIONS_DIR/1.json"
+  assert_eq "  t" "$(find_cmd --list | grep "^$ID1" | cut -f2)" non-interactive
+}
+
+test_hook_id_beats_pid_file() {
+  stub_tmux
+  write_index id=$ID1 ai_title=one
+  add_index id=$ID2 ai_title=two
+  pane_row %5 @4 main "$ID2" claude
+  mkdir -p "$CLAUDE_SESSIONS_DIR"
+  echo '{"pid":1,"sessionId":"'"$ID1"'","kind":"interactive"}' >"$CLAUDE_SESSIONS_DIR/1.json"
+  assert_eq "  one" "$(find_cmd --list | grep "^$ID1" | cut -f2)" stale-pid-file
+  assert_eq $'\e[1m▸ two\e[0m' "$(find_cmd --list | grep "^$ID2" | cut -f2)" hook
 }
 
 test_here_needs_agent_role() {
