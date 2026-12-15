@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+# Tightens Alacritty's vertical padding while a tmux client is attached, and
+# restores the config file's padding on detach. The window id comes from the
+# session environment, which update-environment refreshes from the attaching
+# client, so each Alacritty window is adjusted on its own.
+
+usage() {
+  echo "usage: tmux-alacritty-padding on|off <session>" >&2
+}
+
+MODE="${1:-}"
+SESSION="${2:-}"
+if [ -z "$MODE" ] || [ -z "$SESSION" ]; then
+  usage
+  exit 2
+fi
+
+# Sessions attached before update-environment listed these only have them in
+# the global environment, inherited from whichever window started the server.
+session_env() {
+  local v
+  v=$(tmux show-environment -t "$SESSION" "$1" 2>/dev/null | sed -n "s/^$1=//p")
+  [ -n "$v" ] || v=$(tmux show-environment -g "$1" 2>/dev/null | sed -n "s/^$1=//p")
+  printf '%s' "$v"
+}
+
+ID=$(session_env ALACRITTY_WINDOW_ID)
+SOCK=$(session_env ALACRITTY_SOCKET)
+[ -n "$ID" ] && [ -n "$SOCK" ] || exit 0
+
+ALACRITTY=$(command -v alacritty || echo /Applications/Alacritty.app/Contents/MacOS/alacritty)
+[ -x "$ALACRITTY" ] || exit 0
+
+case "$MODE" in
+  on) ARGS=('window.padding.y=8') ;;
+  off) ARGS=(--reset) ;;
+  *)
+    usage
+    exit 2
+    ;;
+esac
+
+# A window id inherited from the global environment can outlive its window;
+# Alacritty then drops the message, so fall back to every window.
+"$ALACRITTY" msg --socket "$SOCK" config -w "$ID" "${ARGS[@]}" 2>/dev/null \
+  || "$ALACRITTY" msg --socket "$SOCK" config -w -1 "${ARGS[@]}"
