@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Opens a URL with chawan in the browser pane, the fourth role of the editor
+# slot. Without a URL it just brings the browser on screen, created on first
+# use like the glow viewer.
+
+usage() {
+  echo "usage: tmux-browser-open [-t pane] [url]" >&2
+}
+
+die() {
+  echo "tmux-browser-open: $*" >&2
+  exit 1
+}
+
+[ -n "${TMUX:-}" ] || die "must be run inside tmux"
+
+# run-shell exports TMUX but not TMUX_PANE, so key bindings pass the pane in.
+PANE="${TMUX_PANE:-}"
+if [ "${1:-}" = -t ]; then
+  PANE="${2:-}"
+  shift 2 || true
+fi
+[ -n "$PANE" ] || {
+  usage
+  exit 2
+}
+URL="${1:-}"
+
+CHA=$(command -v cha) || die "chawan is not installed (brew install chawan)"
+
+WINDOW=$(tmux display-message -p -t "$PANE" '#{window_id}')
+SESSION=$(tmux display-message -p -t "$PANE" '#{session_id}')
+
+panes=$(tmux list-panes -s -t "$SESSION" \
+  -F '#{pane_id}|#{@tmux-default-layout-role}|#{@tmux-default-layout-home}|#{pane_current_path}')
+pane_field() { # role field-index
+  awk -F'|' -v role="$1" -v win="$WINDOW" -v f="$2" '$2 == role && $3 == win { print $f; exit }' <<<"$panes"
+}
+
+BROWSER=$(pane_field browser 1)
+EDITOR_PATH=$(pane_field editor 4)
+[ -n "$EDITOR_PATH" ] || die "this window has no editor pane (not a txdf window?)"
+
+# Quitting chawan drops to a shell instead of closing the pane, which would
+# otherwise leave a gap in the slot. The URL goes in as an argument, never as
+# keystrokes, so no quoting is involved.
+# shellcheck disable=SC2016 # expands in the spawned bash, not here
+CHA_CMD=(bash -c '"$0" "$1"; exec bash --login' "$CHA" "${URL:-about:blank}")
+
+if [ -z "$BROWSER" ]; then
+  # Born parked: split off the editor's window only long enough to tag it.
+  BROWSER=$(tmux new-window -d -P -F '#{pane_id}' -c "$EDITOR_PATH" -- "${CHA_CMD[@]}")
+  tmux set-option -p -t "$BROWSER" @tmux-default-layout-role browser
+  tmux set-option -p -t "$BROWSER" @tmux-default-layout-home "$WINDOW"
+  tmux-pane-park "$BROWSER"
+elif [ -n "$URL" ]; then
+  # Restarting drops the open page and its history; pane options survive.
+  tmux respawn-pane -k -t "$BROWSER" -c "$EDITOR_PATH" -- "${CHA_CMD[@]}"
+fi
+
+tmux-pane-show browser "$PANE"

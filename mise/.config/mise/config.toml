@@ -47,6 +47,7 @@ glow                      = "latest"   # markdown viewer for the editor slot
 eza                       = "latest"   # `eza --tree` replaces tree
 codex                     = "latest"
 claude                    = "latest"   # self-update disabled in claude settings.json; update with `mise up`
+blender                   = "latest"   # aqua:blender/blender; CLI use (`blender -b`), not linked into /Applications
 
 [settings]
 # Use prebuilt distributions instead of source builds (avoids apt build deps;

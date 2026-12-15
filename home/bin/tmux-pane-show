@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The editor, diff and viewer panes share one slot: one is on screen, the rest
-# wait in the parking window. Showing one moves panes rather than restarting
-# them, so none of them loses its state.
+# The editor, diff, viewer and browser panes share one slot: one is on screen,
+# the rest wait in the parking window. Showing one moves panes rather than
+# restarting them, so none of them loses its state.
 
 usage() {
-  echo "usage: tmux-pane-show <editor|diff|viewer> [pane]" >&2
+  echo "usage: tmux-pane-show <editor|diff|viewer|browser> [pane]" >&2
 }
 
 if [ -z "${TMUX:-}" ]; then
@@ -19,7 +19,7 @@ ROLE="${1:-}"
 # an argument; an interactive shell has TMUX_PANE and can leave it off.
 PANE="${2:-${TMUX_PANE:-}}"
 case "$ROLE" in
-  editor | diff | viewer) ;;
+  editor | diff | viewer | browser) ;;
   *)
     usage
     exit 2
@@ -39,7 +39,7 @@ ACTIVE=$(tmux display-message -p -t "$WINDOW" '#{pane_id}')
 # home option, so separate the fields explicitly rather than on whitespace.
 SLOT=$(tmux list-panes -s -t "$SESSION" \
   -F '#{pane_id}|#{@tmux-default-layout-role}|#{@tmux-default-layout-home}|#{window_id}' \
-  | awk -F'|' -v home="$WINDOW" '$3 == home && ($2 == "editor" || $2 == "diff" || $2 == "viewer")')
+  | awk -F'|' -v home="$WINDOW" '$3 == home && ($2 == "editor" || $2 == "diff" || $2 == "viewer" || $2 == "browser")')
 
 SHOW=$(awk -F'|' -v role="$ROLE" '$2 == role { print $1 "|" $4; exit }' <<<"$SLOT")
 if [ -z "$SHOW" ]; then
@@ -54,7 +54,7 @@ HIDE=$(awk -F'|' -v win="$WINDOW" -v show="$SHOW" '$4 == win && $1 != show { pri
 
 if [ -z "$HIDE" ]; then
   [ "$SHOW_WINDOW" = "$WINDOW" ] ||
-    tmux display-message "tmux-pane-show: no editor/diff/viewer pane on screen"
+    tmux display-message "tmux-pane-show: no editor/diff/viewer/browser pane on screen"
   exit 0
 fi
 
