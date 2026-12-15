@@ -24,10 +24,13 @@ if [ -z "$MSG" ] && [ -n "$TRANSCRIPT" ] && [ -f "$TRANSCRIPT" ]; then
 fi
 [ -n "$MSG" ] || exit 0
 
-# Fenced code may quote these words (logs, grep patterns); only prose counts.
-PROSE=$(printf '%s\n' "$MSG" | awk '/^[[:space:]]*```/ { f = !f; next } !f')
+# Code and quotes may mention these words (logs, grep patterns, the words
+# themselves); only unquoted prose counts.
+PROSE=$(printf '%s\n' "$MSG" \
+  | awk '/^[[:space:]]*```/ { f = !f; next } !f' \
+  | perl -CSD -Mutf8 -pe 's/`[^`]*`//g; s/「[^」]*」//g')
 
-PATTERN='未確認|未検証|未調査|確認していま?せん|確認していない|確認できていま?せん|確認できていない|検証していま?せん|検証していない|調べていま?せん|調べていない|(not|never) (yet )?(been )?(verified|checked|confirmed|investigated)|(did ?n.t|did not|have ?n.t|have not) (yet )?(verify|verified|check|checked|confirm|confirmed|look(ed)? (at|into))|unverified'
+PATTERN='未確認|未検証|未調査|未読|確認していま?せん|確認していない|確認できていま?せん|確認できていない|検証していま?せん|検証していない|調べていま?せん|調べていない|読んで(い)?(ない|ません)|開いて(見て)?(い)?(ない|ません)|(not|never) (yet )?(been )?(verified|checked|confirmed|investigated)|(did ?n.t|did not|have ?n.t|have not) (yet )?(verify|verified|check|checked|confirm|confirmed|look(ed)? (at|into)|read|open(ed)?)|unverified'
 
 HITS=$(printf '%s\n' "$PROSE" | grep -Ei -- "$PATTERN" | head -5)
 [ -n "$HITS" ] || exit 0
