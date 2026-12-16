@@ -19,10 +19,17 @@
       "Edit(~/.aws/**)",
       "Edit(~/.gnupg/**)",
       "Edit(~/.claude/settings.json)",
-      "Edit(~/dotfiles/claude/.claude/settings.json)"
+      "Edit(~/dotfiles/claude/.claude/settings.json)",
+      "Bash(doppler secrets get *)",
+      "Bash(doppler secrets download *)",
+      "Bash(doppler configure *)",
+      "Bash(doppler login *)",
+      "Bash(doppler run -- printenv *)",
+      "Bash(doppler run -- env *)"
     ],
     "ask": [
-      "Bash(git push:*)"
+      "Bash(git push:*)",
+      "Bash(doppler secrets *)"
     ],
     "defaultMode": "auto"
   },
@@ -144,7 +151,8 @@
         "proxy.golang.org",
         "sum.golang.org",
         "crates.io",
-        "*.crates.io"
+        "*.crates.io",
+        "api.doppler.com"
       ]
     },
     "filesystem": {
@@ -167,5 +175,6 @@
   "skipWorkflowUsageWarning": true,
   "autoCompactEnabled": true,
   "agentPushNotifEnabled": true,
-  "skipAutoPermissionPrompt": true
+  "skipAutoPermissionPrompt": true,
+  "theme": "dark-daltonized"
 }

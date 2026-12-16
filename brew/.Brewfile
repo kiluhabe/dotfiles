@@ -4,6 +4,7 @@
 brew "arp-scan"
 brew "bash-completion@2"
 brew "bash"
+brew "chawan"
 brew "grep"
 brew "mise"
 brew "openconnect"
