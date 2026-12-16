@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Prints a 256-colour number picked from the session id, so the session list
+# and the tmux status line give the same session the same colour.
+# usage: claude-session-color <session-id>
+
+PALETTE=(167 173 179 143 108 73 110 104 139 175 180 115 137 150 109 146 181 186)
+
+[ -n "${1:-}" ] || {
+  echo "usage: claude-session-color <session-id>" >&2
+  exit 2
+}
+sum=$(printf '%s' "$1" | cksum | awk '{ print $1 }')
+echo "${PALETTE[sum % ${#PALETTE[@]}]}"

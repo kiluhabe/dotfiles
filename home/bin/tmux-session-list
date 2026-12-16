@@ -162,9 +162,15 @@ here_session() {
 list() {
   local repo="" open
   if [ "$(filter)" = repo ]; then repo=${FIND_REPO:-}; fi
-  open=$(open_panes | jq -nRc --arg win "$(here_window)" '
+  # id -> {state, color}; "here" sorts last so it wins over another pane
+  # running the same session. The colour matches the status-line chip.
+  open=$(open_panes | jq -nRr --arg win "$(here_window)" '
     [inputs | split("\t")] | sort_by(.[1] == $win and .[5] == "agent")
-    | map({key: .[3], value: (if .[1] == $win and .[5] == "agent" then "here" else "other" end)}) | from_entries')
+    | .[] | "\(.[3])\t\(if .[1] == $win and .[5] == "agent" then "here" else "other" end)"' |
+    while IFS=$'\t' read -r id state; do
+      printf '%s\t%s\t%s\n' "$id" "$state" "$("$(dirname "$SELF")/claude-session-color" "$id")"
+    done |
+    jq -nRc '[inputs | split("\t") | {key: .[0], value: {state: .[1], color: .[2]}}] | from_entries')
   # Field 1 is the session id, or -N on a date heading so enter can skip it.
   # The dim tail after the title is the text fzf searches besides it: prompts
   # and the cached summary. fzf only searches what it shows.
@@ -184,9 +190,9 @@ list() {
     | "-\(.[0].g)\t\u001b[2m\($names[.[0].g])\u001b[0m\t",
       (.[] | .r as $r
         | (if $r[8] == "" then $r[6] else $r[8] end | squash) as $title
-        | ($open[$r[0]] // "") as $state
-        | (if $state == "here" then "\u001b[1;32m● \($title)\u001b[0m"
-           elif $state == "other" then "\u001b[1m▸ \($title)\u001b[0m"
+        | ($open[$r[0]] // {}) as $o
+        | (if $o.state == "here" then "\u001b[1;38;5;\($o.color)m● \($title)\u001b[0m"
+           elif $o.state == "other" then "\u001b[1;38;5;\($o.color)m▸ \($title)\u001b[0m"
            else "  \($title)" end) as $line
         | "\($r[0])\t\($line)\t\u001b[2m\($r[6])  \($r[7])  \($r[17])\u001b[0m")
   ' "$INDEX"

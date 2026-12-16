@@ -77,6 +77,14 @@
             "command": "~/.agents/hooks/guard-unverified-report.sh"
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.agents/hooks/claude-attention.sh done"
+          }
+        ]
       }
     ],
     "SessionStart": [
@@ -85,6 +93,16 @@
           {
             "type": "command",
             "command": "~/.agents/hooks/claude-pane-session.sh"
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.agents/hooks/claude-attention.sh ask"
           }
         ]
       }

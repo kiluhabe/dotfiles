@@ -7,6 +7,9 @@ set -uo pipefail
 # shellcheck source=/dev/null # lib.sh is checked on its own
 . "$(dirname "$0")/lib.sh"
 
+# A suite run from inside claude would hand the hook its real wrapper pid.
+unset CLAUDE_PANE_PID
+
 ID1=11111111-1111-1111-1111-111111111111
 ID2=22222222-2222-2222-2222-222222222222
 ID3=33333333-3333-3333-3333-333333333333
@@ -295,6 +298,9 @@ stub_tmux() {
 # pane window session id [command-on-tty [role]]; a live txdf agent pane by default.
 pane_row() { printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' "$1" "$2" "$3" "$4" "${5:-claude}" "${6:-agent}" >>"$T/panes"; }
 
+# mark title id: an open session's row, bold in the session's colour.
+open_mark() { printf '\e[1;38;5;%sm%s %s\e[0m' "$("$BIN/claude-session-color" "$3")" "$1" "$2"; }
+
 strip_ansi() { sed $'s/\033\\[[0-9;]*m//g'; }
 
 ago() { jq -nr --argjson d "$1" 'now - $d * 86400 | todate'; }
@@ -326,8 +332,8 @@ test_marks_open_sessions() {
   here=$(find_cmd --list | grep "^$ID1" | cut -f2)
   other=$(find_cmd --list | grep "^$ID2" | cut -f2)
   plain=$(find_cmd --list | grep "^$ID3" | cut -f2)
-  assert_eq $'\e[1;32m● here-title\e[0m' "$here" here
-  assert_eq $'\e[1m▸ other-title\e[0m' "$other" other
+  assert_eq "$(open_mark ● here-title "$ID1")" "$here" here
+  assert_eq "$(open_mark ▸ other-title "$ID2")" "$other" other
   assert_eq "  closed-title" "$plain" closed
 }
 
@@ -487,7 +493,7 @@ test_open_from_claude_pid_file() {
   pane_row %5 @4 main "" claude
   mkdir -p "$CLAUDE_SESSIONS_DIR"
   echo '{"pid":1,"sessionId":"'"$ID1"'","kind":"interactive"}' >"$CLAUDE_SESSIONS_DIR/1.json"
-  assert_eq $'\e[1m▸ t\e[0m' "$(find_cmd --list | grep "^$ID1" | cut -f2)" pid-file
+  assert_eq "$(open_mark ▸ t "$ID1")" "$(find_cmd --list | grep "^$ID1" | cut -f2)" pid-file
 }
 
 test_pid_file_needs_interactive() {
@@ -507,14 +513,14 @@ test_hook_id_beats_pid_file() {
   mkdir -p "$CLAUDE_SESSIONS_DIR"
   echo '{"pid":1,"sessionId":"'"$ID1"'","kind":"interactive"}' >"$CLAUDE_SESSIONS_DIR/1.json"
   assert_eq "  one" "$(find_cmd --list | grep "^$ID1" | cut -f2)" stale-pid-file
-  assert_eq $'\e[1m▸ two\e[0m' "$(find_cmd --list | grep "^$ID2" | cut -f2)" hook
+  assert_eq "$(open_mark ▸ two "$ID2")" "$(find_cmd --list | grep "^$ID2" | cut -f2)" hook
 }
 
 test_here_needs_agent_role() {
   stub_tmux
   write_index id=$ID1 ai_title=t
   pane_row %5 @3 main "$ID1" claude shell
-  assert_eq $'\e[1m▸ t\e[0m' "$(find_cmd --list | grep "^$ID1" | cut -f2)" other-role
+  assert_eq "$(open_mark ▸ t "$ID1")" "$(find_cmd --list | grep "^$ID1" | cut -f2)" other-role
 }
 
 test_hook_skips_nested_claude() {
