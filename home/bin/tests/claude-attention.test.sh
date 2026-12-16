@@ -77,6 +77,22 @@ test_jump_switches_the_clicking_client() {
   assert_contains "$(<"$T/tmux-calls")" 'switch-client -c /dev/ttys003 -t $2' client
 }
 
+test_hook_shows_reply_start() {
+  stub tmux 'true'
+  jq -nc '{session_id: "x", last_assistant_message: "了解です。\n  #1 をコミットしました。"}' |
+    TMUX_PANE=%4 "$HOOK" "done"
+  assert_contains "$(<"$T/tmux-calls")" "@claude-attention-text 了解です。 ##1 を..." text
+}
+
+test_hook_shows_short_ask_whole() {
+  stub tmux 'true'
+  jq -nc '{session_id: "x", message: "Allow?"}' | TMUX_PANE=%4 "$HOOK" ask
+  grep -qx "set-option -p -t %4 @claude-attention-text Allow?" "$T/tmux-calls" || {
+    echo "a short ask was not shown whole"
+    exit 1
+  }
+}
+
 test_hook_needs_pane() {
   stub tmux 'true'
   echo '{"session_id":"x"}' | env -u TMUX_PANE "$HOOK" "done"

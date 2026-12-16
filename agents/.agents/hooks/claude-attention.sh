@@ -40,8 +40,22 @@ fi
 pane_id=$(tmux show-options -p -v -t "$TMUX_PANE" @claude-session-id 2>/dev/null || true)
 if [ -n "$pane_id" ] && [ "$pane_id" != "$id" ]; then exit 0; fi
 
+# The chip shows the start of the reply (or the ask). jq slices by character,
+# so Japanese text isn't cut mid-byte; "#" is doubled so tmux shows it as text.
+text=$(jq -r '.last_assistant_message // .message // empty' <<<"$input" 2>/dev/null || true)
+if [ -z "$text" ] && [ "$mark" = "✓" ]; then
+  transcript=$(jq -r '.transcript_path // empty' <<<"$input" 2>/dev/null || true)
+  if [ -n "$transcript" ] && [ -f "$transcript" ]; then
+    text=$(jq -rs '[.[] | select(.type == "assistant") | .message.content[]?
+      | select(.type == "text") | .text] | last // empty' "$transcript" 2>/dev/null || true)
+  fi
+fi
+text=$(jq -Rrs 'gsub("^\\s+|\\s+$"; "") | gsub("\\s+"; " ")
+  | if length > 10 then .[0:10] + "..." else . end | gsub("#"; "##")' <<<"$text")
+
 COLOR=$(command -v claude-session-color || echo "$HOME/bin/claude-session-color")
 color=$("$COLOR" "$id" 2>/dev/null) || exit 0
 tmux set-option -p -t "$TMUX_PANE" @claude-color "$color" >/dev/null 2>&1 || true
+tmux set-option -p -t "$TMUX_PANE" @claude-attention-text "$text" >/dev/null 2>&1 || true
 tmux set-option -p -t "$TMUX_PANE" @claude-attention "$mark" >/dev/null 2>&1 || true
 exit 0
