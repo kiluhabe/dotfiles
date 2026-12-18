@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Shows a list that every txdf window shares. The list runs once, in a session
+# of a tmux server of its own, and each window's pane is only a client attached
+# to it. The list drives the outer server: TMUX points there, and TMUX_PANE,
+# which would name a sidebar pane, is dropped. Quitting fzf restarts it, since
+# every window shows the same one.
+# The list takes the size of the client that was used last; --follow, run
+# from a hook when a client changes window, hands it to that window's panes.
+# usage: tmux-sidebar <name> <command>
+#        tmux-sidebar --follow <window>
+
+[ -n "${TMUX:-}" ] || {
+  echo "tmux-sidebar: run inside tmux" >&2
+  exit 1
+}
+
+# One sidebar server per outer server, and it goes away with its last client,
+# so a list never outlives the server it drives.
+SOCKET=sidebar-$(printf '%s' "${TMUX%%,*}" | cksum | cut -d' ' -f1)
+SIDEBAR=(tmux -L "$SOCKET" -f /dev/null)
+
+# Each pane's tty is the sidebar client inside it; switching a client to the
+# session it is already on makes it the latest one.
+if [ "${1:-}" = --follow ]; then
+  tmux list-panes -t "${2:?usage: tmux-sidebar --follow <window>}" \
+    -F '#{@tmux-default-layout-role} #{pane_tty}' 2>/dev/null |
+    while read -r role tty; do
+      case "$role" in
+        sessions) env -u TMUX "${SIDEBAR[@]}" switch-client -c "$tty" -t =claude 2>/dev/null || true ;;
+        tmux-sessions) env -u TMUX "${SIDEBAR[@]}" switch-client -c "$tty" -t =tmux 2>/dev/null || true ;;
+      esac
+    done
+  exit 0
+fi
+
+NAME="${1:-}"
+CMD="${2:-}"
+if [ -z "$NAME" ] || [ -z "$CMD" ]; then
+  echo "usage: tmux-sidebar <name> <command>" >&2
+  exit 2
+fi
+
+if ! "${SIDEBAR[@]}" has-session -t "=$NAME" 2>/dev/null; then
+  # ctrl-c must not end the loop: that would take the list away from every window.
+  inner="trap : INT; export TMUX=$(printf '%q' "$TMUX"); unset TMUX_PANE; while :; do $(printf '%q' "$CMD"); sleep 1; done"
+  # Prefix none: the outer tmux takes its keys first and the rest reach fzf.
+  # Two windows starting at once race here; the loser just attaches.
+  if ! err=$(env -u TMUX "${SIDEBAR[@]}" new-session -d -s "$NAME" -x 40 -y 40 "bash -c $(printf '%q' "$inner")" \; \
+    set -g prefix None \; set -g prefix2 None \; set -g status off \; \
+    set -g mouse on \; set -g escape-time 0 \; set -g window-size latest \; \
+    set -as terminal-features ',*:RGB' 2>&1) &&
+    ! "${SIDEBAR[@]}" has-session -t "=$NAME" 2>/dev/null; then
+    echo "tmux-sidebar: $err" >&2
+    exit 1
+  fi
+fi
+# Per session and only once a client is on: tmux destroys any detached
+# session that has it, including one another window is just creating.
+exec env -u TMUX "${SIDEBAR[@]}" attach -t "=$NAME" \; set destroy-unattached on

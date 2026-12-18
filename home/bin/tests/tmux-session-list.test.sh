@@ -277,10 +277,12 @@ test_summarize_replaces_stale_lock() {
 }
 
 # $T/panes holds the `list-panes -a` rows (\x1f-separated): pane, window, session, session id.
+# $T/clients holds the `list-clients` rows; the last-used client is on @3.
 stub_tmux() {
   : >"$T/panes"
+  printf '5\t/dev/ttys009\t@9\n100\t/dev/ttys001\t@3\n' >"$T/clients"
   stub tmux 'case "$1" in
-    display-message) echo @3 ;;
+    list-clients) cat "'"$T"'/clients" ;;
     new-session) printf "\$7\t%%9\n" ;;
     list-panes) case "$*" in
       *" -a "*) cat "'"$T"'/panes" ;;
@@ -292,7 +294,7 @@ stub_tmux() {
   # on it, with the row number as its pid.
   stub ps 'awk -F"\037" "{ print NR, \$5, \$5 }" "'"$T"'/panes"'
   export CLAUDE_SESSIONS_DIR=$T/sessions
-  export TMUX_PANE=%1
+  unset TMUX_PANE
 }
 
 # pane window session id [command-on-tty [role]]; a live txdf agent pane by default.
@@ -345,7 +347,7 @@ test_enter_open_jumps() {
   out=$(find_cmd --enter "$ID2")
   calls=$(<"$T/tmux-calls")
   assert_eq "" "$out" output
-  assert_contains "$calls" "switch-client -t work" switch
+  assert_contains "$calls" "switch-client -c /dev/ttys001 -t work" switch
   assert_contains "$calls" "select-window -t @4" window
   assert_contains "$calls" "select-pane -t %6" pane
   case "$calls" in *new-session*)
@@ -353,6 +355,45 @@ test_enter_open_jumps() {
     exit 1
     ;;
   esac
+}
+
+test_here_follows_latest_client() {
+  stub_tmux
+  write_index id=$ID1 ai_title=one
+  add_index id=$ID2 ai_title=two
+  pane_row %5 @3 main "$ID1"
+  pane_row %6 @4 work "$ID2"
+  printf '100\t/dev/ttys001\t@3\n200\t/dev/ttys002\t@4\n' >"$T/clients"
+  assert_eq "$(open_mark ● two "$ID2")" "$(find_cmd --list | grep "^$ID2" | cut -f2)" here
+  assert_eq "$(open_mark ▸ one "$ID1")" "$(find_cmd --list | grep "^$ID1" | cut -f2)" other
+}
+
+test_lists_all_repos() {
+  stub_tmux
+  write_index id=$ID1 repo=alpha
+  add_index id=$ID2 repo=beta
+  assert_eq 2 "$(find_cmd --list | grep -c -E "^($ID1|$ID2)")" rows
+}
+
+test_popup_on_latest_client() {
+  stub_tmux
+  write_index
+  find_cmd --popup "$ID1"
+  assert_contains "$(<"$T/tmux-calls")" "display-popup -c /dev/ttys001" client
+}
+
+test_switch_enter_uses_latest_client() {
+  stub tmux 'case "$1" in list-clients) printf "5\t/dev/ttys009\t\$9\n100\t/dev/ttys001\t\$1\n" ;; esac'
+  "$BIN/tmux-session-switch" --enter '$3'
+  assert_contains "$(<"$T/tmux-calls")" 'switch-client -c /dev/ttys001 -t $3' switch
+}
+
+test_switch_marks_latest_client_session() {
+  stub tmux 'case "$1" in
+    list-clients) printf "5\t/dev/ttys009\t\$9\n100\t/dev/ttys001\t\$1\n" ;;
+    list-sessions) printf "\$1\tmain\t2\t/p\n\$9\twork\t1\t/q\n" ;;
+  esac'
+  assert_contains "$("$BIN/tmux-session-switch" --list | grep main | strip_ansi)" "● main" mark
 }
 
 test_enter_closed_creates_session() {
@@ -368,7 +409,7 @@ test_enter_closed_creates_session() {
   assert_contains "$calls" "new-session -d -P -F" new-session
   assert_contains "$calls" "-c $T/proj" cwd
   assert_contains "$calls" "send-keys -t %10 claude --resume $ID1 Enter" send-keys
-  assert_contains "$calls" 'switch-client -t $7' switch
+  assert_contains "$calls" 'switch-client -c /dev/ttys001 -t $7' switch
 }
 
 test_enter_closed_uses_launch_cwd() {
@@ -384,8 +425,8 @@ test_enter_refuses_missing_cwd() {
   stub_tmux
   write_index cwd="$T/gone"
   out=$(find_cmd --enter "$ID1")
-  assert_contains "$out" "change-header:repo: all  ⚠ cwd gone: $T/gone" message
-  assert_contains "$out" "ctrl-o scope" keeps-keys
+  assert_contains "$out" "change-header:tab detail" keeps-keys
+  assert_contains "$out" "⚠ cwd gone: $T/gone" message
   if grep -q new-session "$T/tmux-calls" 2>/dev/null; then
     echo "created a session"
     exit 1

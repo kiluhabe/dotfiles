@@ -29,8 +29,8 @@ layout() {
   tmux set-option -p -t "$R" @tmux-default-layout-home "$WINDOW"
   tmux set-option -p -t "$D" @tmux-default-layout-home "$WINDOW"
 
-  tmux send-keys -t "$LIST" 'tmux-session-list' Enter
-  tmux send-keys -t "$SW" 'tmux-session-switch' Enter
+  tmux send-keys -t "$LIST" 'tmux-sidebar claude tmux-session-list' Enter
+  tmux send-keys -t "$SW" 'tmux-sidebar tmux tmux-session-switch' Enter
   if command -v nvim >/dev/null 2>&1; then
     tmux send-keys -t "$R" 'nvim .' Enter
   else

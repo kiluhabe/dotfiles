@@ -2,19 +2,26 @@
 set -euo pipefail
 
 # Lists tmux sessions in fzf for the txdf sessions slot; Enter switches the
-# client to the selected one. The session this pane lives in is marked. A
-# background loop reloads the list every 2s, only when it changed: fzf drops
-# keys pressed while a reload runs.
-# usage: tmux-session-switch [--list]
+# client to the selected one. It runs once for every window, under
+# tmux-sidebar, so the client is the one used last: whoever types into the
+# list is on it. Its session is marked. A background loop reloads the list
+# every 2s, only when it changed: fzf drops keys pressed while a reload runs.
+# usage: tmux-session-switch
 
 die() {
   echo "tmux-session-switch: $*" >&2
   exit 1
 }
 
+# The outer client used last, and the session it shows.
+latest_client() {
+  tmux list-clients -F $'#{client_activity}\t#{client_name}\t#{session_id}' 2>/dev/null |
+    sort -rn | awk -F'\t' 'NR == 1 { print $2 "\t" $3 }' || true
+}
+
 list() {
   local here
-  here=$(tmux display-message -p -t "${TMUX_PANE:-}" '#{session_id}' 2>/dev/null || true)
+  here=$(latest_client | cut -f2)
   tmux list-sessions -F $'#{session_id}\t#{session_name}\t#{session_windows}\t#{pane_current_path}' 2>/dev/null |
     awk -F'\t' -v here="$here" -v home="$HOME" '{
       mark = ($1 == here) ? "\033[1;32m● " $2 "\033[0m" : "  " $2
@@ -36,8 +43,16 @@ preview() { # session id
   tmux capture-pane -e -p -t "${target:-$1}"
 }
 
+enter() { # session id
+  local client
+  client=$(latest_client | cut -f1)
+  tmux switch-client ${client:+-c "$client"} -t "$1"
+}
+
 popup() { # session id
-  tmux display-popup -t "$TMUX_PANE" -w 80% -h 80% -E \
+  local client
+  client=$(latest_client | cut -f1)
+  tmux display-popup ${client:+-c "$client"} -w 80% -h 80% -E \
     "$(printf '%q' "$0") --preview $(printf '%q' "$1") | less -R"
 }
 
@@ -45,9 +60,10 @@ case "${1:-}" in
   --list) list; exit 0 ;;
   --preview) preview "$2"; exit 0 ;;
   --popup) popup "$2"; exit 0 ;;
+  --enter) enter "$2"; exit 0 ;;
 esac
 
-[ -n "${TMUX_PANE:-}" ] || die "run inside a tmux pane"
+[ -n "${TMUX:-}" ] || die "run inside tmux"
 for cmd in fzf curl; do
   command -v "$cmd" >/dev/null 2>&1 || die "$cmd not found"
 done
@@ -74,5 +90,5 @@ list | tee "$ROWS" | fzf --ansi --layout=reverse --no-hscroll --track --id-nth=1
   --listen="$SOCK" \
   --delimiter='\t' --with-nth=2.. \
   --header='tmux sessions · enter switch · tab preview' \
-  --bind='enter:execute-silent(tmux switch-client -t {1})' \
+  --bind="enter:execute-silent($(printf '%q' "$0") --enter {1})" \
   --bind="tab:execute-silent($(printf '%q' "$0") --popup {1})" || true
