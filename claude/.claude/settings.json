@@ -121,7 +121,6 @@
     "padding": 0
   },
   "enabledPlugins": {
-    "superpowers@claude-plugins-official": true,
     "slack@claude-plugins-official": true,
     "sentry@claude-plugins-official": true,
     "typescript-lsp@claude-plugins-official": true,
@@ -129,7 +128,6 @@
     "security-guidance@claude-plugins-official": true,
     "figma@claude-plugins-official": true,
     "code-review@claude-plugins-official": true,
-    "vercel@claude-plugins-official": true,
     "browser-use@claude-plugins-official": true,
     "chrome-devtools-mcp@claude-plugins-official": true,
     "bigquery-data-analytics@claude-plugins-official": true,
@@ -173,8 +171,11 @@
   },
   "effortLevel": "medium",
   "skipWorkflowUsageWarning": true,
+  "theme": "dark-daltonized",
   "autoCompactEnabled": true,
   "agentPushNotifEnabled": true,
   "skipAutoPermissionPrompt": true,
-  "theme": "dark-daltonized"
+  "attribution": {
+    "sessionUrl": false
+  }
 }
