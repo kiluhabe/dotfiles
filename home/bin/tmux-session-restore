@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Reopens the tmux sessions an earlier tmux server had, as saved by
+# tmux-session-save: each window comes back as a txdf layout in its directory,
+# resuming the Claude session that was open in it. Sessions whose name is
+# already taken are left alone. Without a file it takes the newest save of a
+# server other than this one. Run it once from inside tmux after a reboot.
+# usage: tmux-session-restore [--dry-run] [file]
+
+DIR="${XDG_STATE_HOME:-$HOME/.local/state}/tmux-sessions"
+
+die() {
+  echo "tmux-session-restore: $*" >&2
+  exit 1
+}
+
+DRY=""
+if [ "${1:-}" = --dry-run ]; then
+  DRY=1
+  shift
+fi
+[ -n "$DRY" ] || [ -n "${TMUX:-}" ] || die "run inside tmux"
+
+FILE="${1:-}"
+if [ -z "$FILE" ]; then
+  here=$(tmux display-message -p '#{pid}-#{start_time}' 2>/dev/null || true)
+  # shellcheck disable=SC2010,SC2012 # names are <pid>-<start time>.tsv, no odd characters
+  FILE=$(ls -t "$DIR"/*.tsv 2>/dev/null | grep -v -F "/$here.tsv" | head -n 1 || true)
+  [ -n "$FILE" ] || die "nothing saved in $DIR"
+  echo "from $FILE" >&2
+fi
+[ -f "$FILE" ] || die "no such file: $FILE"
+
+# Lays out the window of $1 as txdf at $2 and resumes Claude session $3.
+open_window() { # pane dir id
+  local agent
+  TMUX_PANE=$1 tmux-default-layout "" "$2"
+  [ -n "$3" ] || return 0
+  agent=$(tmux list-panes -t "$1" -F '#{pane_id} #{@tmux-default-layout-role}' | awk '$2 == "agent" && !f { print $1; f = 1 }')
+  tmux send-keys -t "${agent:-$1}" "claude --resume $3" Enter
+}
+
+created=()
+skip=""
+current=""
+pane=""
+while IFS=$'\t' read -r name dir id; do
+  [ -n "$name" ] && [ "$name" != "$skip" ] || continue
+  if [ ! -d "$dir" ]; then
+    # Claude keeps sessions per directory, so a resume elsewhere finds nothing.
+    echo "gone, opening in ~ without resuming: $dir${id:+ (claude --resume $id)}" >&2
+    dir=$HOME
+    id=""
+  fi
+  if [ "$name" != "$current" ]; then
+    current=$name
+    if tmux has-session -t "=$name" 2>/dev/null; then
+      skip=$name
+      echo "exists, skipped: $name" >&2
+      continue
+    fi
+  fi
+  if [ -n "$DRY" ]; then
+    echo "$name  $dir${id:+  claude --resume $id}"
+    continue
+  fi
+  # A failing window is reported and the rest still come back: a rerun would
+  # skip the whole session, its name being taken by then.
+  if [ "${#created[@]}" -eq 0 ] || [ "${created[${#created[@]} - 1]}" != "$name" ]; then
+    pane=$(tmux new-session -d -s "$name" -c "$dir" -P -F '#{pane_id}') || {
+      echo "failed: $name" >&2
+      skip=$name
+      continue
+    }
+    created+=("$name")
+  else
+    pane=$(tmux new-window -d -t "=$name:" -c "$dir" -P -F '#{pane_id}') || {
+      echo "failed: $name $dir" >&2
+      continue
+    }
+  fi
+  open_window "$pane" "$dir" "$id" || echo "failed: $name $dir" >&2
+done <"$FILE"
+
+if [ "${#created[@]}" -gt 0 ]; then
+  echo "restored: ${created[*]}"
+fi

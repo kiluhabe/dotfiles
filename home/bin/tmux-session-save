@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Records each tmux window's directory and the Claude session open in its
+# agent pane, for tmux-session-restore after a reboot. The Claude session list
+# runs this every 30s. Rows: session name, directory, Claude session id (empty
+# when none). Each tmux server saves to a file of its own and the last few are
+# kept, so a restart before the restore (a second reboot, kill-server) doesn't
+# lose the snapshot.
+# usage: tmux-session-save
+
+DIR="${XDG_STATE_HOME:-$HOME/.local/state}/tmux-sessions"
+KEEP=5
+BIN=$(cd "$(dirname "$0")" && pwd)
+
+server=$(tmux display-message -p '#{pid}-#{start_time}')
+STATE="$DIR/$server.tsv"
+# pane window session id tty role, for panes with a live claude.
+open=$("$BIN/tmux-session-list" --open-panes)
+rows=$(tmux list-panes -a -F $'#{window_id}\x1f#{session_name}\x1f#{window_name}\x1f#{pane_active}\x1f#{@tmux-default-layout-role}\x1f#{pane_current_path}' 2>/dev/null |
+  OPEN=$open awk -F $'\x1f' '
+    BEGIN {
+      n = split(ENVIRON["OPEN"], r, "\n")
+      for (i = 1; i <= n; i++) if (split(r[i], f, "\t") >= 6 && f[6] == "agent") id[f[2]] = f[4]
+    }
+    $3 == "_park" { next }
+    !($1 in sess) { sess[$1] = $2; order[++k] = $1 }
+    $5 == "agent" { dir[$1] = $6 }
+    $4 == 1 { active[$1] = $6 }
+    END {
+      for (i = 1; i <= k; i++) {
+        w = order[i]
+        printf "%s\t%s\t%s\n", sess[w], ((w in dir) ? dir[w] : active[w]), ((w in id) ? id[w] : "")
+      }
+    }') || true
+[ -n "$rows" ] || exit 0
+
+mkdir -p "$DIR"
+if [ -f "$STATE" ] && [ "$(<"$STATE")" = "$rows" ]; then exit 0; fi
+printf '%s\n' "$rows" >"$STATE.tmp.$$"
+mv "$STATE.tmp.$$" "$STATE"
+# shellcheck disable=SC2012 # names are <pid>-<start time>.tsv, no odd characters
+ls -t "$DIR"/*.tsv | tail -n +$((KEEP + 1)) | while read -r old; do rm -f "$old"; done

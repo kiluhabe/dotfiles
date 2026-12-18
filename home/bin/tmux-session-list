@@ -203,7 +203,8 @@ refresh_index() {
   fi
 }
 
-# Re-reads the list in the running fzf, and the index every 6th tick. The
+# Re-reads the list in the running fzf, and the index every 6th tick, when it
+# also saves the open sessions for tmux-session-restore. The
 # cursor stays on its session across the reload; it moves only when this
 # window's session changed (resume, clear, new), so a plain refresh never pulls
 # it away from where the user is looking. The move waits until the session is
@@ -218,7 +219,10 @@ tick() { # fzf socket
   read -r n 2>/dev/null <"$HERE_STATE.ticks" || n=0
   n=$((n + 1))
   echo "$n" >"$HERE_STATE.ticks"
-  if [ $((n % 6)) -eq 0 ]; then refresh_index; fi
+  if [ $((n % 6)) -eq 0 ]; then
+    refresh_index
+    ("$(dirname "$SELF")/tmux-session-save" </dev/null >/dev/null 2>&1 &)
+  fi
   here=$(here_session)
   list >"$rows.new"
   if cmp -s "$rows.new" "$rows"; then
@@ -403,6 +407,7 @@ popup() { # id
 case "${1:-}" in
   --preview) preview "$2"; exit 0 ;;
   --list) list; exit 0 ;;
+  --open-panes) open_panes; exit 0 ;;
   --copy) copy "$2"; exit 0 ;;
   --summarize) start_job summary "$2" summarize_worker; exit 0 ;;
   --fetch-gh) start_job gh "$2" fetch_gh_worker; exit 0 ;;
