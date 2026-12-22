@@ -3,6 +3,9 @@
     "DISABLE_AUTOUPDATER": "1",
     "CLAUDE_CODE_PLUGIN_DIRS": "~/.claude/mods/"
   },
+  "attribution": {
+    "sessionUrl": false
+  },
   "permissions": {
     "deny": [
       "Bash(sudo:*)",
@@ -174,8 +177,5 @@
   "theme": "dark-daltonized",
   "autoCompactEnabled": true,
   "agentPushNotifEnabled": true,
-  "skipAutoPermissionPrompt": true,
-  "attribution": {
-    "sessionUrl": false
-  }
+  "skipAutoPermissionPrompt": true
 }
