@@ -1,0 +1,76 @@
+{
+  "input": {
+    "status": {
+      "repo": "o/r",
+      "number": 12,
+      "title": "Fix spec",
+      "url": "https://github.com/o/r/pull/12",
+      "points": [
+        {
+          "kind": "issue_comment",
+          "root_id": 6,
+          "open": false,
+          "comments": [
+            {
+              "author": "ci",
+              "bot": true,
+              "acked": false,
+              "created_at": "T",
+              "body": "x"
+            }
+          ]
+        },
+        {
+          "kind": "issue_comment",
+          "root_id": 7,
+          "open": false,
+          "comments": [
+            {
+              "author": "ci",
+              "bot": true,
+              "acked": true,
+              "created_at": "T",
+              "body": "x"
+            }
+          ]
+        },
+        {
+          "kind": "issue_comment",
+          "root_id": 8,
+          "open": false,
+          "comments": [
+            {
+              "author": "ci",
+              "bot": true,
+              "acked": false,
+              "created_at": "T",
+              "body": "x"
+            }
+          ]
+        }
+      ]
+    },
+    "selected": [
+      {
+        "repo": "o/r",
+        "number": 120,
+        "url": "https://github.com/o/r/pull/120"
+      },
+      {
+        "repo": "o/r",
+        "number": 12,
+        "url": "https://github.com/o/r/pull/12"
+      },
+      {
+        "repo": "o/r",
+        "number": 7,
+        "url": "https://github.com/o/r/pull/7"
+      }
+    ],
+    "source": "1. push"
+  },
+  "pick": ".warnings",
+  "expected": [
+    "bot comments not quoted (fine for CI notices; quote any that is up for decision): 6 by @ci, 8 by @ci"
+  ]
+}

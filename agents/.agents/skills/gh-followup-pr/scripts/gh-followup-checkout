@@ -77,7 +77,8 @@ git -C "$GIT_DIR_PATH" -c credential.helper= -c 'credential.helper=!gh auth git-
   fetch --quiet "${URL%/pull/*}.git" \
   "+refs/pull/$NUMBER/head:refs/gh-followup/pr-$NUMBER" "+refs/heads/$BASE:refs/remotes/origin/$BASE"
 
-CREATED=false
+CREATED=false # made by this call, so this run may remove it
+OURS=false
 WT=""
 # A fork's branch can share its name with an unrelated local one, such as main.
 FORK=$(jq -r .isCrossRepository <<<"$PR")
@@ -88,24 +89,30 @@ fi
 MINE="$WORKTREES/${REPO/\//__}__$NUMBER"
 if [ -z "$WT" ] || [ ! -d "$WT" ]; then
   WT="$MINE"
-  CREATED=true
+  OURS=true
   if [ ! -d "$WT" ]; then
     mkdir -p "$WORKTREES"
     # Detached, so cleanup leaves no branch behind and an existing local
     # branch of that name is never moved.
     git -C "$GIT_DIR_PATH" worktree add --quiet --detach "$WT" "$HEAD_SHA" >&2
+    CREATED=true
   fi
 fi
 
 DIRTY=false
 [ -z "$(git -C "$WT" status --porcelain)" ] || DIRTY=true
 UNPUSHED=$(git -C "$WT" rev-list --count "$HEAD_SHA..HEAD")
-if [ "$UNPUSHED" -eq 0 ] && [ "$CREATED" = true ] && [ "$FORK" = false ] &&
+if [ "$UNPUSHED" -eq 0 ] && [ "$OURS" = true ] && [ "$FORK" = false ] &&
   git -C "$WT" show-ref --verify --quiet "refs/heads/$BRANCH"; then
   UNPUSHED=$(git -C "$WT" rev-list --count "$HEAD_SHA..refs/heads/$BRANCH")
 fi
 if [ "$DIRTY" = false ] && [ "$UNPUSHED" -eq 0 ]; then
-  git -C "$WT" merge --quiet --ff-only "$HEAD_SHA" >&2
+  # status leaves out ignored files (a local config, say), and a merge would
+  # overwrite one the PR adds.
+  git -C "$WT" merge --quiet --ff-only --no-overwrite-ignore "$HEAD_SHA" >&2 || {
+    echo "gh-followup-checkout: could not bring $WT up to the PR's head; it is unchanged" >&2
+    exit 2
+  }
 fi
 
 jq -n --arg wt "$WT" --argjson created "$CREATED" --arg base "$BASE" --argjson dirty "$DIRTY" \

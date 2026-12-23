@@ -37,6 +37,11 @@ open_window() { # pane dir id
   local agent
   TMUX_PANE=$1 tmux-default-layout "" "$2"
   [ -n "$3" ] || return 0
+  # The id is typed into a shell, so nothing but an id may get there.
+  [[ $3 =~ ^[0-9A-Fa-f-]+$ ]] || {
+    echo "not a session id, not resumed: $2" >&2
+    return 0
+  }
   agent=$(tmux list-panes -t "$1" -F '#{pane_id} #{@tmux-default-layout-role}' | awk '$2 == "agent" && !f { print $1; f = 1 }')
   tmux send-keys -t "${agent:-$1}" "claude --resume $3" Enter
 }

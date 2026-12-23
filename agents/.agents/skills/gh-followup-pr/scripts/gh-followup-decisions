@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# usage: gh-followup-decisions <run-dir> <key>
+# Builds <run-dir>/<key>/decisions.md from decisions.src.md and status.json in
+# the same directory (see lib/decisions.jq) and opens it in the glow pane.
+# Prints warnings about open points left out and other PRs mixed in.
+# Exits 2 when the source can't be used; nothing is written or opened then.
+
+[ $# -eq 2 ] || {
+  echo "usage: gh-followup-decisions <run-dir> <key>" >&2
+  exit 2
+}
+LIB="$(cd "$(dirname "$0")" && pwd)/lib"
+HERE="$1/$2"
+for f in "$HERE/decisions.src.md" "$HERE/status.json" "$1/selected.json"; do
+  [ -f "$f" ] || {
+    echo "gh-followup-decisions: no $f" >&2
+    exit 2
+  }
+done
+
+out=$(jq -n --slurpfile status "$HERE/status.json" --slurpfile selected "$1/selected.json" \
+  --rawfile source "$HERE/decisions.src.md" \
+  '{status: $status[0][0], selected: $selected[0], source: $source}' | jq -f "$LIB/decisions.jq")
+if jq -e 'has("error")' >/dev/null <<<"$out"; then
+  echo "gh-followup-decisions: $(jq -r .error <<<"$out")" >&2
+  exit 2
+fi
+jq -r .text <<<"$out" >"$HERE/decisions.md"
+jq -r '.warnings[] | "warning: \(.)"' <<<"$out"
+tmux-glow-open "$HERE/decisions.md"

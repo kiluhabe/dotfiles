@@ -4,9 +4,11 @@ set -euo pipefail
 # Pushes the agreed commit to its PR's branch, never by force, and prints the
 # new head sha. Hooks run as usual. The worktree has to be this PR's own: with
 # stacked PRs, another PR's worktree also contains this PR's head, and pushing
-# from it would put that PR's commits on this branch.
+# from it would put that PR's commits on this branch. A PR from the default
+# branch (main into a release branch) is refused: pushing would change main itself.
 # Exit: 0 pushed / 2 nothing sent: not this PR's worktree, HEAD is not the
-# agreed commit, uncommitted changes, a merge in progress or no new commits /
+# agreed commit, uncommitted changes, a merge in progress, no new commits or
+# the PR's branch is the default branch /
 # 3 nothing sent: the PR has commits the worktree lacks / 5 the push itself failed.
 
 if [ $# -ne 3 ]; then
@@ -29,7 +31,12 @@ PR=$(gh pr view "$URL" --json number,state,isCrossRepository,headRefName,headRef
 [ "$(jq -r .state <<<"$PR")" = OPEN ] || stop 2 "$URL is not open"
 BRANCH=$(jq -r .headRefName <<<"$PR")
 OLD=$(jq -r .headRefOid <<<"$PR")
-REMOTE="${URL%%/*}//$(cut -d/ -f3 <<<"$URL")/$(jq -r '"\(.headRepositoryOwner.login)/\(.headRepository.name)"' <<<"$PR").git"
+HOST=$(cut -d/ -f3 <<<"$URL")
+HEAD_REPO=$(jq -r '"\(.headRepositoryOwner.login)/\(.headRepository.name)"' <<<"$PR")
+REMOTE="${URL%%/*}//$HOST/$HEAD_REPO.git"
+DEFAULT=$(gh repo view "$HOST/$HEAD_REPO" --json defaultBranchRef --jq .defaultBranchRef.name)
+[ -n "$DEFAULT" ] || stop 2 "could not read the default branch of $HEAD_REPO"
+[ "$BRANCH" != "$DEFAULT" ] || stop 2 "$BRANCH is the default branch of $HEAD_REPO"
 REPO=${URL#https://*/}
 REPO=${REPO%%/pull/*}
 MADE="$HOME/.cache/gh-followup-pr/worktrees/${REPO/\//__}__$(jq -r .number <<<"$PR")"

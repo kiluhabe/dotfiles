@@ -1,0 +1,60 @@
+{
+  "input": {
+    "status": {
+      "repo": "o/r",
+      "number": 12,
+      "title": "Fix spec",
+      "url": "https://github.com/o/r/pull/12",
+      "points": [
+        {
+          "kind": "review",
+          "root_id": 5,
+          "open": true,
+          "comments": [
+            {
+              "author": "ann",
+              "created_at": "T",
+              "body": "Use Map<String>, not `List<T>`\n````md\n```\n<b>\n```\n<i>\n````\n<NAME>"
+            }
+          ]
+        }
+      ]
+    },
+    "selected": [
+      {
+        "repo": "o/r",
+        "number": 120,
+        "url": "https://github.com/o/r/pull/120"
+      },
+      {
+        "repo": "o/r",
+        "number": 12,
+        "url": "https://github.com/o/r/pull/12"
+      },
+      {
+        "repo": "o/r",
+        "number": 7,
+        "url": "https://github.com/o/r/pull/7"
+      }
+    ],
+    "source": "{{ quote  5 }}\nLevel: want"
+  },
+  "pick": ".text | split(\"\\n\")[5:]",
+  "expected": [
+    "",
+    "`review`",
+    "",
+    "@ann (T):",
+    "",
+    "> Use Map\\<String>, not `List<T>`",
+    "> ````md",
+    "> ```",
+    "> <b>",
+    "> ```",
+    "> <i>",
+    "> ````",
+    "> \\<NAME>",
+    "",
+    "Level: want"
+  ]
+}

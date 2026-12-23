@@ -1,0 +1,66 @@
+{
+  "input": {
+    "status": {
+      "repo": "o/r",
+      "number": 12,
+      "title": "Fix spec",
+      "url": "https://github.com/o/r/pull/12",
+      "points": [
+        {
+          "kind": "review_comment",
+          "root_id": 1,
+          "path": "a.rb",
+          "line": 3,
+          "open": true,
+          "comments": [
+            {
+              "author": "ann",
+              "created_at": "T1",
+              "body": "[Must] first\r\n\r\n```yaml\na: 1\n```"
+            },
+            {
+              "author": "bob",
+              "created_at": "T2",
+              "body": "agree"
+            }
+          ]
+        },
+        {
+          "kind": "issue_comment",
+          "root_id": 2,
+          "open": true,
+          "comments": [
+            {
+              "author": "cat",
+              "created_at": "T3",
+              "body": "why?"
+            }
+          ]
+        }
+      ]
+    },
+    "selected": [
+      {
+        "repo": "o/r",
+        "number": 120,
+        "url": "https://github.com/o/r/pull/120"
+      },
+      {
+        "repo": "o/r",
+        "number": 12,
+        "url": "https://github.com/o/r/pull/12"
+      },
+      {
+        "repo": "o/r",
+        "number": 7,
+        "url": "https://github.com/o/r/pull/7"
+      }
+    ],
+    "source": "1. fix?\n\n{{quote 1}}\n\nmust\n{{quote 2}}\n"
+  },
+  "pick": ".",
+  "expected": {
+    "text": "# [2/3] Fix spec\n\no/r#12  \nhttps://github.com/o/r/pull/12\n\n1. fix?\n\n\n`a.rb:3`\n\n@ann (T1):\n\n> [Must] first\n>\n> ```yaml\n> a: 1\n> ```\n\n@bob (T2):\n\n> agree\n\n\nmust\n\n`issue_comment`\n\n@cat (T3):\n\n> why?\n\n",
+    "warnings": []
+  }
+}

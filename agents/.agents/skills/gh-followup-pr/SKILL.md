@@ -8,14 +8,16 @@ description: Use when the user wants to follow up on pull requests they opened �
 ## Overview
 
 Takes the user's own open PRs from "someone or something is waiting on you"
-to merged or waiting on others, in one run: look at each PR, turn what it
-needs into tasks, then work the tasks off.
+to merged or waiting on others, in one run. PRs are handled one after another:
+look at one, turn what it needs into tasks, agree, work the tasks off, and only
+then turn to the next.
 
 What needs the user's OK and what doesn't:
 
 | Action | OK needed |
 |---|---|
-| Thumbs-up on a comment you have considered, re-running a failed job | No |
+| Thumbs-up on a comment you have considered | No |
+| Re-running a failed job | No, unless it deploys, publishes or migrates something |
 | Resolving a conflict, fixing CI | No, unless it takes a decision about behavior |
 | Changing code for a review comment | The agreement in "Reviews" |
 | Pushing | Only while `~/.cache/gh-followup-pr/push-ok` is missing (see "Push") |
@@ -58,41 +60,79 @@ run survives a long conversation:
 ```
 
 Within a PR, tasks run in the order conflict, ci and fix, push, reply,
-merge, because each changes what the next one sees. Different PRs run side
-by side.
+merge, because each changes what the next one sees.
+
+## One PR at a time
+
+The user sees one PR at a time and has to know which. Go through
+`selected.json` in order. For each PR, its turn is:
+
+1. Announce it: `[<i>/<N>] <title>`, the URL, and one line on what the PR
+   changes and what it needs (conflict, CI, reviews, merge).
+2. `mkdir -p $RUN/<key>`, then
+   `bash <skill>/scripts/gh-followup-status <url> > $RUN/<key>/status.json`.
+   Write that file again whenever you ask for this PR's status, so comments
+   that arrive meanwhile can be quoted. Then "Look at the PR", "Reviews" and "Work the tasks" for this PR alone.
+3. The turn ends when the PR is merged, or everything left waits on someone
+   else or on running CI, or the user says to leave it. Say how it ended
+   and what it waits on, then start the next turn.
+
+- **Every message during a turn is about the current PR only** and starts with
+  its `[<i>/<N>] <title>` and URL. Never put questions, findings or numbered
+  items of two PRs in one message, and never number across PRs.
+- Don't look into the reviews or CI of a later PR during a turn. The one
+  thing that may run ahead, in the background, is resolving the conflicts of
+  later PRs. Keep its outcome, and any question from it, for that PR's turn.
+- When something finishes for a PR whose turn is over (CI, a delegate), note it
+  in `tasks.json` and go on. After the current turn, give that PR another turn,
+  announced the same way.
+- When every PR has had its turn and some still wait on CI or a delegate of this
+  run, wait for those to finish and give each PR its next turn. Go to
+  "Finish" only when what is left waits on other people.
+- If the user's answer could be about another PR, ask which one they mean.
 
 ## Asking the user
 
-Everything the user has to decide about a PR goes into one file,
-`$RUN/<key>/decisions.md`, opened with `tmux-glow-open`; details in chat
-scroll away. That covers the agreement on review points, pushes, merge
-timing, and choices a delegate came back with.
+Everything the user has to decide about the current PR goes into one file,
+opened in the glow pane; details in chat scroll away. That covers the
+agreement on review points, pushes, merge timing, and choices a delegate came
+back with.
 
-- Start with the PR (title, state, link) and a numbered list: one line per
-  decision, with your recommendation and an example answer
-  (`1 OK、2 A`).
-- Then one section per number with what it takes to decide: the comment
-  quoted verbatim, your level and evidence, what each option leads to, or for
-  a push the destination, old and new head, and what the commits do.
-- In chat, give only the numbered list and say the details are in the glow
-  pane. If `tmux-glow-open` fails, report it and give the path.
-- When something is decided or added, rewrite the file so it holds only what
-  is still open, keeping the numbers of open items, and open it again.
+1. Write `$RUN/<key>/decisions.src.md`: a numbered list, one line per decision
+   with your recommendation and an example answer (`1 OK、2 A`), then one
+   section per number with what it takes to decide: the comment, your level
+   and evidence, what each option leads to, or for a push the destination,
+   old and new head, and what the commits do.
+2. Where a comment belongs, put `{{quote <root_id>}}` alone on a line. Never type,
+   shorten, translate or summarise a comment yourself, bots' included; the
+   script puts in the whole thread word for word.
+3. `bash <skill>/scripts/gh-followup-decisions $RUN <key>` adds the PR's
+   heading, fills in the quotes and opens the file. Deal with each warning:
+   quote the open point it names or be able to say why it isn't up for
+   decision now, and take out what belongs to another PR (a real dependency,
+   such as a merge order, may stay). Exit 2: fix the source. If
+   `tmux-glow-open` fails, report it and give the path.
+4. In chat, give the PR's heading line and the numbered list, and say the details are in
+   the glow pane. In a line about a comment, name the author and quote its
+   first sentence as written, so the user can tell which comment it is.
 
+When something is decided or added, rewrite the source so it holds only what
+is still open, keeping the numbers of open items, and run the script again.
 The exact payload of a reply is still confirmed as the reply steps say.
 
-## Look at each PR
+## Look at the PR
 
-Do the parts that apply, for all PRs, before working on tasks. Start conflict
-work right away in the background.
+Do the parts that apply to the current PR before working on its tasks.
 
-**Worktree.** Only for PRs whose code has to change or be read:
-`bash <skill>/scripts/gh-followup-checkout <url>`, one after another. It uses
+**Worktree.** Only if its code has to change or be read:
+`bash <skill>/scripts/gh-followup-checkout <url>`, never two at once. It uses
 the worktree that already has the branch and makes one only if there is
-none. If `dirty` is true or `unpushed` isn't 0, that is the user's work in
+none. A clean worktree with nothing unpushed is fast-forwarded to the PR's
+head; exit 2 there means that failed, for example because it would overwrite an
+ignored file: tell the user, don't move the file yourself. If `dirty` is true or `unpushed` isn't 0, that is the user's work in
 progress: say what is there and ask before touching or pushing it
-(unless the commits are ones this run made). Exit 4 = no clone: ask once for
-all such PRs whether to clone and where, then rerun with `--clone-into <root>`.
+(unless the commits are ones this run made). Exit 4 = no clone: ask
+whether to clone and where, then rerun with `--clone-into <root>`.
 
 **Conflicts** (`conflict`, or `merge_state` is `BEHIND` on an approved PR).
 Dispatch `implementer` in the background with `references/fix-brief.md`:
@@ -108,6 +148,7 @@ ask `gh-followup-status` again.
 | Network, runner, rate limit, timeout, or a test that has nothing to do with the diff and passes elsewhere | Re-run |
 | The error follows from the diff | Task `ci` |
 | The same check fails on the base branch too (`gh run list -R <repo> --branch <base> --workflow <name>`) | Report; not this PR's to fix |
+| The run deploys, publishes or migrates something, whatever the failure | Report; re-run only on the user's OK |
 | No `run_id` (not GitHub Actions) | Report with its link; task only if the cause is plain from the diff |
 
 Re-run with `gh run rerun <run_id> -R <repo> --failed`, once per run: first
@@ -142,12 +183,11 @@ or tell the user which PR to look at by hand.
    A question gets the level of what it would uncover, or none if it only
    needs an answer. Then decide: fix now, answer only, or leave for later. A
    must is fixed. Being asked is not a reason by itself; neither is effort.
-3. **Agree with the user, one PR at a time**, through `decisions.md` (see
-   "Asking the user"). Quote each comment verbatim as
-   `@author:` and a `>` blockquote, then the reviewer's label if any, your
+3. **Agree with the user** through `decisions.md` (see "Asking the user"). For
+   each point: `{{quote <root_id>}}`, then the reviewer's label if any, your
    level, the decision, and the evidence (`file:line`, a doc, a test you ran).
-   Don't replace the quote with a summary. The user confirms or changes each
-   decision. That agreement covers making and pushing those fixes.
+   The user confirms or changes each decision. That agreement covers making
+   those fixes; pushing them follows "Push".
 4. **Add tasks**: one `fix` per PR covering the agreed changes, one `reply`
    for the points that need an answer. These always do: every point you
    decline, with the reason, and every unresolved thread the user never
@@ -172,7 +212,10 @@ pushes, delegates included, and never with plain `git push`.
   destination repo and branch, and `git log --oneline --first-parent <old head>..HEAD`
   in `decisions.md`, and get an OK for each push. Once the user says pushes no longer need asking,
   create that file.
-- Exit 2: wrong worktree, another commit on top of the agreed one, uncommitted
+- The PR's branch is its repo's default branch (say, `main` into a release branch):
+  the script refuses, since that would change the default branch itself. Tell
+  the user; don't push another way.
+- Exit 2: that, a wrong worktree, another commit on top of the agreed one, uncommitted
   changes, or nothing to push; the message says which. Look into it, don't
   work around it. Exit 3: someone else pushed; run the checkout again (it
   reports this run's commits as `unpushed`), merge `refs/gh-followup/pr-<n>`
@@ -231,7 +274,7 @@ pushes, delegates included, and never with plain `git push`.
 Stop delegates still working, then
 `bash <skill>/scripts/gh-followup-cleanup <worktree>...` with the worktrees
 whose checkout said `created: true` in this run (exit 1: some were left; name
-them).
+them). It deletes ignored files in them too, such as build output.
 
 Show a table: PR, what was done, what is left and who it waits on. List by
 name every agreed reply not sent and every fix not pushed: PR-level points and
@@ -242,6 +285,8 @@ run; to keep watching, the user can call it through `/loop`.
 
 | Mistake | Instead |
 |---------|---------|
+| Asking about two PRs in one message | One PR per message, headed `[i/N] title` and URL; the rest waits for its turn. |
+| Describing a comment in your own words, or cutting it | `{{quote <root_id>}}` in the file, its first sentence as written in chat. |
 | Taking over the reviewer's label as your level | Judge the consequence yourself. |
 | Agreeing with every comment | Check the claim; decline with a reason when it doesn't hold. |
 | Thumbs-up on everything up front | Only on what you have considered. |

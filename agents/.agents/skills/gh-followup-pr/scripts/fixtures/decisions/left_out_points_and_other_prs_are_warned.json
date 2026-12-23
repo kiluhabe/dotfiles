@@ -1,0 +1,66 @@
+{
+  "input": {
+    "status": {
+      "repo": "o/r",
+      "number": 12,
+      "title": "Fix spec",
+      "url": "https://github.com/o/r/pull/12",
+      "points": [
+        {
+          "kind": "review_comment",
+          "root_id": 1,
+          "path": "a.rb",
+          "line": 3,
+          "open": true,
+          "comments": [
+            {
+              "author": "ann",
+              "created_at": "T1",
+              "body": "[Must] first\r\n\r\n```yaml\na: 1\n```"
+            },
+            {
+              "author": "bob",
+              "created_at": "T2",
+              "body": "agree"
+            }
+          ]
+        },
+        {
+          "kind": "issue_comment",
+          "root_id": 2,
+          "open": true,
+          "comments": [
+            {
+              "author": "cat",
+              "created_at": "T3",
+              "body": "why?"
+            }
+          ]
+        }
+      ]
+    },
+    "selected": [
+      {
+        "repo": "o/r",
+        "number": 120,
+        "url": "https://github.com/o/r/pull/120"
+      },
+      {
+        "repo": "o/r",
+        "number": 12,
+        "url": "https://github.com/o/r/pull/12"
+      },
+      {
+        "repo": "o/r",
+        "number": 7,
+        "url": "https://github.com/o/r/pull/7"
+      }
+    ],
+    "source": "{{quote 1}}\nafter #7, not #1200"
+  },
+  "pick": ".warnings",
+  "expected": [
+    "open point 2 by @cat is not quoted",
+    "mentions another PR of this run: o/r#7"
+  ]
+}
