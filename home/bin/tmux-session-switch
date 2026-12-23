@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Lists tmux sessions in fzf for the txdf sessions slot; Enter switches the
-# client to the selected one. It runs once for every window, under
+# client to the selected one and ctrl-r renames it. It runs once for every window, under
 # tmux-sidebar, so the client is the one used last: whoever types into the
 # list is on it. Its session is marked. A background loop reloads the list
 # every 2s, only when it changed: fzf drops keys pressed while a reload runs.
@@ -56,11 +56,29 @@ popup() { # session id
     "$(printf '%q' "$0") --preview $(printf '%q' "$1") | less -R"
 }
 
+# Edits the name in place of the list. fzf serves as the line editor because
+# bash 3.2's read can't start from existing text; it exits 1 on Enter, having
+# nothing to match, and 130 on Esc.
+rename() { # session id
+  local name new rc=0 err client
+  name=$(tmux display-message -p -t "$1" '#{session_name}')
+  new=$(fzf --print-query --query="$name" --layout=reverse --no-info --prompt='name: ' \
+    --header='enter rename · esc cancel' </dev/null) || rc=$?
+  # Both separate parts of a tmux target, so -t could not name the session.
+  new=${new//[:.]/_}
+  [ "$rc" -le 1 ] && [ -n "$new" ] && [ "$new" != "$name" ] || return 0
+  err=$(tmux rename-session -t "$1" -- "$new" 2>&1) || {
+    client=$(latest_client | cut -f1)
+    tmux display-message ${client:+-c "$client"} -l "rename: $err"
+  }
+}
+
 case "${1:-}" in
   --list) list; exit 0 ;;
   --preview) preview "$2"; exit 0 ;;
   --popup) popup "$2"; exit 0 ;;
   --enter) enter "$2"; exit 0 ;;
+  --rename) rename "$2"; exit 0 ;;
 esac
 
 [ -n "${TMUX:-}" ] || die "run inside tmux"
@@ -89,6 +107,7 @@ POLLER=$!
 list | tee "$ROWS" | fzf --ansi --layout=reverse --no-hscroll --track --id-nth=1 \
   --listen="$SOCK" \
   --delimiter='\t' --with-nth=2.. \
-  --header='tmux sessions · enter switch · tab preview' \
+  --header=$'tmux sessions · enter switch\ntab preview · ctrl-r rename' \
   --bind="enter:execute-silent($(printf '%q' "$0") --enter {1})" \
-  --bind="tab:execute-silent($(printf '%q' "$0") --popup {1})" || true
+  --bind="tab:execute-silent($(printf '%q' "$0") --popup {1})" \
+  --bind="ctrl-r:execute($(printf '%q' "$0") --rename {1})+reload-sync($(printf '%q' "$0") --list)" || true
