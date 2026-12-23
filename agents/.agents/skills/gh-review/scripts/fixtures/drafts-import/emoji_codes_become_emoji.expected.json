@@ -1,0 +1,16 @@
+{
+  "repo": "o/r",
+  "number": 1,
+  "commit_id": "H",
+  "login": "me",
+  "event": "COMMENT",
+  "body": "LGTM 👍",
+  "comments": [],
+  "replies": [
+    {
+      "comment_id": 7,
+      "kind": "review_comment",
+      "body": "ありがとうございます 🙇🙏\n:shipit: と 10:30:45 と foo:eyes:bar\n`:bow:` https://example.com/:bow:/x 👍\n```\n:bow:\n```\n👀"
+    }
+  ]
+}

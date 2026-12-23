@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Puts a thumbs-up on comments and reviews, given their GraphQL node ids
+# (`to_ack` in the status). REST can't react to a review, GraphQL can. Adding
+# a reaction that is already there does nothing, so rerunning is safe.
+
+if [ $# -eq 0 ]; then
+  echo "usage: gh-followup-ack <node-id>..." >&2
+  exit 2
+fi
+for id in "$@"; do
+  # shellcheck disable=SC2016 # GraphQL variables, not shell
+  gh api graphql -f id="$id" -f query='mutation($id: ID!) {
+    addReaction(input: {subjectId: $id, content: THUMBS_UP}) { clientMutationId }
+  }' >/dev/null || {
+    echo "gh-followup-ack: failed on $id" >&2
+    exit 5
+  }
+done
+echo "$# acknowledged"

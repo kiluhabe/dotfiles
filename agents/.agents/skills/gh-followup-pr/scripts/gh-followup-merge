@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Merges a PR at exactly the commit the user agreed to. The status is read
+# again first, and anything in merge_blockers stops it. Never uses --admin.
+# In a repo with a merge queue the PR joins the queue and the method is
+# ignored. "no checks reported" also stops it, since checks take a moment to
+# appear after a push; --no-checks-ok lifts only that, for repos without CI.
+# Exit: 0 merged or queued / 2 bad arguments / 3 not merged: the head moved or
+# something blocks it / 5 the merge request failed.
+
+usage() {
+  echo "usage: gh-followup-merge <pr-url> <agreed-head-sha> merge|squash|rebase [--no-checks-ok]" >&2
+  exit 2
+}
+[ $# -eq 3 ] || { [ $# -eq 4 ] && [ "$4" = --no-checks-ok ]; } || usage
+URL="$1"
+SHA="$2"
+case "$3" in merge | squash | rebase) ;; *) usage ;; esac
+
+STATUS=$("$(cd "$(dirname "$0")" && pwd)/gh-followup-status" "$URL" | jq '.[0]')
+[ $# -eq 3 ] || STATUS=$(jq '.merge_blockers -= ["no checks reported"]' <<<"$STATUS")
+if [ "$(jq -r .head_sha <<<"$STATUS")" != "$SHA" ]; then
+  echo "gh-followup-merge: the head moved to $(jq -r .head_sha <<<"$STATUS"); not merged" >&2
+  exit 3
+fi
+if [ "$(jq '.merge_blockers | length' <<<"$STATUS")" -gt 0 ]; then
+  echo "gh-followup-merge: not merged:" >&2
+  jq -r '.merge_blockers[] | "  \(.)"' <<<"$STATUS" >&2
+  exit 3
+fi
+
+METHOD=("--$3")
+[ "$(jq .merge_queue <<<"$STATUS")" = false ] || METHOD=()
+gh pr merge "$URL" ${METHOD[@]+"${METHOD[@]}"} --match-head-commit "$SHA" >&2 || {
+  echo "gh-followup-merge: merge failed" >&2
+  exit 5
+}
+gh pr view "$URL" --json state --jq 'if .state == "MERGED" then "merged" else "queued (state: \(.state))" end'

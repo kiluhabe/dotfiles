@@ -1,0 +1,25 @@
+{
+  "input": {
+    "login": "me",
+    "prs": [
+      {"id": "1", "number": 1, "reviewThreads": {"nodes": [
+        {"isResolved": false, "path": "never-replied", "comments": {"nodes": [
+          {"id": "C1", "author": {"login": "alice"}, "createdAt": "2026-01-01T00:00:00Z", "reactionGroups": [{"content": "THUMBS_UP", "viewerHasReacted": true}]}]}},
+        {"isResolved": false, "path": "thanks-after-reply", "comments": {"nodes": [
+          {"id": "C2", "author": {"login": "alice"}, "createdAt": "2026-01-01T00:00:00Z"},
+          {"id": "C3", "author": {"login": "me"}, "createdAt": "2026-01-02T00:00:00Z"},
+          {"id": "C4", "author": {"login": "alice"}, "createdAt": "2026-01-03T00:00:00Z", "reactionGroups": [{"content": "THUMBS_UP", "viewerHasReacted": true}]}]}},
+        {"isResolved": false, "path": "new-after-reply", "comments": {"nodes": [
+          {"id": "C5", "author": {"login": "alice"}, "createdAt": "2026-01-01T00:00:00Z"},
+          {"id": "C6", "author": {"login": "me"}, "createdAt": "2026-01-02T00:00:00Z"},
+          {"id": "C7", "author": {"login": "alice"}, "createdAt": "2026-01-03T00:00:00Z", "reactionGroups": [{"content": "THUMBS_UP", "viewerHasReacted": false}]}]}}
+      ]}}
+    ]
+  },
+  "pick": ".[0].points | map({path, open, to_ack})",
+  "expected": [
+    {"path": "never-replied", "open": true, "to_ack": []},
+    {"path": "thanks-after-reply", "open": false, "to_ack": []},
+    {"path": "new-after-reply", "open": true, "to_ack": ["C7"]}
+  ]
+}

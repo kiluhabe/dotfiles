@@ -1,0 +1,25 @@
+{
+  "plan": {
+    "repo": "o/r",
+    "number": 1,
+    "commit_id": "H",
+    "login": "me",
+    "event": "COMMENT",
+    "body": "",
+    "comments": [],
+    "replies": [
+      {
+        "comment_id": 7,
+        "kind": "review_comment",
+        "body": "x"
+      }
+    ]
+  },
+  "text": "<!-- gh-review:body -->\n\nLGTM :+1:\n\n<!-- gh-review:reply 0 to:7 -->\nありがとうございます :bow::pray:\n:shipit: と 10:30:45 と foo:eyes:bar\n`:bow:` https://example.com/:bow:/x :+1:\n```\n:bow:\n```\n:eyes:\n",
+  "emoji": {
+    "bow": "🙇",
+    "pray": "🙏",
+    "eyes": "👀",
+    "+1": "👍"
+  }
+}

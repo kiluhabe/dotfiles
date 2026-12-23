@@ -33,7 +33,8 @@ case "$1" in
       echo "gh-review-drafts: no $base (run export first)" >&2
       exit 2
     }
-    out=$(jq -n --slurpfile plan "$base" --rawfile text "$2" '{plan: $plan[0], text: $text}' |
+    out=$(jq -n --slurpfile plan "$base" --rawfile text "$2" --slurpfile emoji "$LIB/emoji.json" \
+      '{plan: $plan[0], text: $text, emoji: $emoji[0]}' |
       jq -f "$LIB/drafts-import.jq")
     if jq -e 'has("error")' >/dev/null <<<"$out"; then
       echo "gh-review-drafts: $(jq -r .error <<<"$out")" >&2

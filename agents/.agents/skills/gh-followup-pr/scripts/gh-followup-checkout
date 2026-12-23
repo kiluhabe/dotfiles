@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Finds the worktree that has a PR's branch checked out, or makes one, and
+# prints {"worktree", "created", "head_sha", "base", "dirty", "unpushed"}.
+#   created   true when this script made it; only those are cleaned up
+#   dirty     uncommitted changes in it, untracked files included
+#   unpushed  local commits on the branch that the PR doesn't have
+# A clean worktree that is merely behind is fast-forwarded to the PR head.
+# With dirty or unpushed set nothing was changed: that is the user's work.
+# Exits 4 when there is no clone, so the caller can ask and rerun with
+# --clone-into.
+
+usage() {
+  echo "usage: gh-followup-checkout <pr-url> [--clone-into <root>]" >&2
+  exit 2
+}
+
+URL="${1:-}"
+[ -n "$URL" ] || usage
+shift
+CLONE_INTO=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --clone-into) CLONE_INTO="${2:-}" && shift 2 ;;
+    *) usage ;;
+  esac
+done
+
+ROOTS=("$HOME/work" "$HOME/code")
+WORKTREES="$HOME/.cache/gh-followup-pr/worktrees"
+
+PR=$(gh pr view "$URL" --json number,baseRefName,headRefName,headRefOid,isCrossRepository)
+NUMBER=$(jq -r .number <<<"$PR")
+BASE=$(jq -r .baseRefName <<<"$PR")
+BRANCH=$(jq -r .headRefName <<<"$PR")
+HEAD_SHA=$(jq -r .headRefOid <<<"$PR")
+REPO=${URL#https://*/}
+REPO=${REPO%%/pull/*}
+WANT=$(tr '[:upper:]' '[:lower:]' <<<"$REPO")
+
+find_clone() {
+  local root here
+  {
+    here=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && echo "$here"
+    for root in "${ROOTS[@]}"; do
+      [ -d "$root" ] || continue
+      find "$root" -maxdepth 3 -name .git -type d -prune 2>/dev/null
+    done
+  } | while IFS= read -r git_dir; do
+    url=$(git -C "$git_dir" remote get-url origin 2>/dev/null | tr '[:upper:]' '[:lower:]') || continue
+    url="${url%.git}"
+    case "$url" in
+      */"$WANT" | *:"$WANT") echo "$git_dir" && break ;;
+    esac
+  done || true # the break can SIGPIPE find, which pipefail would turn into an exit
+}
+
+GIT_DIR_PATH=$(find_clone)
+if [ -z "$GIT_DIR_PATH" ]; then
+  if [ -z "$CLONE_INTO" ]; then
+    echo "gh-followup-checkout: no clone of $REPO in the current directory or under ${ROOTS[*]}" >&2
+    exit 4
+  fi
+  CLONE="$CLONE_INTO/${REPO#*/}"
+  [ -e "$CLONE" ] && {
+    echo "gh-followup-checkout: $CLONE already exists but is not a clone of $REPO" >&2
+    exit 2
+  }
+  gh repo clone "$REPO" "$CLONE" -- --quiet >&2
+  GIT_DIR_PATH="$CLONE/.git"
+fi
+
+# Fetch over HTTPS with gh's token: the clone's origin may be SSH, and the
+# agent's shell often has no SSH agent.
+git -C "$GIT_DIR_PATH" -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+  fetch --quiet "${URL%/pull/*}.git" \
+  "+refs/pull/$NUMBER/head:refs/gh-followup/pr-$NUMBER" "+refs/heads/$BASE:refs/remotes/origin/$BASE"
+
+CREATED=false
+WT=""
+# A fork's branch can share its name with an unrelated local one, such as main.
+FORK=$(jq -r .isCrossRepository <<<"$PR")
+if [ "$FORK" = false ]; then
+  WT=$(git -C "$GIT_DIR_PATH" worktree list --porcelain |
+    awk -v ref="branch refs/heads/$BRANCH" '/^worktree / { wt = substr($0, 10) } $0 == ref { print wt }')
+fi
+MINE="$WORKTREES/${REPO/\//__}__$NUMBER"
+if [ -z "$WT" ] || [ ! -d "$WT" ]; then
+  WT="$MINE"
+  CREATED=true
+  if [ ! -d "$WT" ]; then
+    mkdir -p "$WORKTREES"
+    # Detached, so cleanup leaves no branch behind and an existing local
+    # branch of that name is never moved.
+    git -C "$GIT_DIR_PATH" worktree add --quiet --detach "$WT" "$HEAD_SHA" >&2
+  fi
+fi
+
+DIRTY=false
+[ -z "$(git -C "$WT" status --porcelain)" ] || DIRTY=true
+UNPUSHED=$(git -C "$WT" rev-list --count "$HEAD_SHA..HEAD")
+if [ "$UNPUSHED" -eq 0 ] && [ "$CREATED" = true ] && [ "$FORK" = false ] &&
+  git -C "$WT" show-ref --verify --quiet "refs/heads/$BRANCH"; then
+  UNPUSHED=$(git -C "$WT" rev-list --count "$HEAD_SHA..refs/heads/$BRANCH")
+fi
+if [ "$DIRTY" = false ] && [ "$UNPUSHED" -eq 0 ]; then
+  git -C "$WT" merge --quiet --ff-only "$HEAD_SHA" >&2
+fi
+
+jq -n --arg wt "$WT" --argjson created "$CREATED" --arg base "$BASE" --argjson dirty "$DIRTY" \
+  --argjson unpushed "$UNPUSHED" --arg head "$(git -C "$WT" rev-parse HEAD)" \
+  '{worktree: $wt, created: $created, head_sha: $head, base: $base, dirty: $dirty, unpushed: $unpushed}'

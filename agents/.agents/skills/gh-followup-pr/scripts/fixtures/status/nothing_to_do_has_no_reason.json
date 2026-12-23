@@ -1,0 +1,19 @@
+{
+  "input": {
+    "login": "me",
+    "prs": [
+      {"id": "1", "number": 1, "mergeable": "MERGEABLE",
+       "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [
+         {"__typename": "CheckRun", "name": "test", "status": "IN_PROGRESS", "conclusion": null}
+       ]}}}}]},
+       "reviewThreads": {"nodes": [
+         {"isResolved": true, "comments": {"nodes": [{"id": "C1", "author": {"login": "alice"}, "createdAt": "2026-01-01T00:00:00Z"}]}},
+         {"isResolved": false, "comments": {"nodes": [
+           {"id": "C2", "author": {"login": "alice"}, "createdAt": "2026-01-01T00:00:00Z"},
+           {"id": "C3", "author": {"login": "me"}, "createdAt": "2026-01-02T00:00:00Z"}]}}
+       ]}}
+    ]
+  },
+  "pick": ".[0] | {reasons, open: [.points[].open], pending: .ci.pending}",
+  "expected": {"reasons": [], "open": [false, false], "pending": ["test"]}
+}

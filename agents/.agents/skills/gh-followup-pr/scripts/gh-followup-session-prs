@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Prints the URL of every PR this Claude Code session opened, one per line:
+# the PR URLs in the output of its successful `gh pr create` calls, subagents'
+# included. Prints nothing when there are none or no transcript is found.
+# The transcript's own pr-link entries are not used, because they also cover
+# PRs the session only edited.
+
+SESSION="${1:-${CLAUDE_CODE_SESSION_ID:-}}"
+[ -n "$SESSION" ] || exit 0
+LIB="$(cd "$(dirname "$0")" && pwd)/lib"
+PROJECTS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
+
+for log in "$PROJECTS"/*/"$SESSION".jsonl "$PROJECTS"/*/"$SESSION"/subagents/*.jsonl; do
+  [ -f "$log" ] || continue
+  jq -Rn '[inputs | fromjson?]' "$log" | jq -r -f "$LIB/session-prs.jq" | jq -r '.[]'
+done | sort -u

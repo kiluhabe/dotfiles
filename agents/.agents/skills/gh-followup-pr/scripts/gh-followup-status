@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Prints the current status of the given PRs as a JSON array (see
+# lib/status.jq). GitHub works out mergeability only once someone asks, so an
+# UNKNOWN is asked for again a few times. Checks are read to the last page: a
+# monorepo PR can have hundreds, and a failure may be on any of them.
+# Exits 2 when gh isn't authenticated or a URL isn't a PR.
+
+if [ $# -eq 0 ]; then
+  echo "usage: gh-followup-status <pr-url>..." >&2
+  exit 2
+fi
+LIB="$(cd "$(dirname "$0")" && pwd)/lib"
+LOGIN=$(gh api user --jq .login 2>/dev/null) || {
+  echo "gh-followup-status: gh is not authenticated (run: gh auth login)" >&2
+  exit 2
+}
+# shellcheck disable=SC2016 # GraphQL variables, not shell
+QUERY='query($url: URI!) { resource(url: $url) { ...pr } }'"
+$(<"$LIB/pr.graphql")"
+
+FRAGMENT_CHECK=$(sed -n '/^fragment check /,$p' "$LIB/pr.graphql")
+# shellcheck disable=SC2016 # GraphQL variables, not shell
+CHECKS_QUERY='query($url: URI!, $after: String!) { resource(url: $url) { ... on PullRequest {
+  commits(last: 1) { nodes { commit { oid statusCheckRollup { contexts(first: 100, after: $after) {
+    pageInfo { hasNextPage endCursor } nodes { ...check } } } } } } } } }'"
+$FRAGMENT_CHECK"
+CONTEXTS='.commits.nodes[0].commit.statusCheckRollup.contexts'
+
+for url in "$@"; do
+  for try in 1 2 3 4 5; do
+    pr=$(gh api graphql -f query="$QUERY" -f url="$url" --jq .data.resource)
+    [ "$(jq -r '.number // empty' <<<"$pr")" != "" ] || {
+      echo "gh-followup-status: not a pull request: $url" >&2
+      exit 2
+    }
+    [ "$(jq -r 'select(.state == "OPEN").mergeable' <<<"$pr")" = UNKNOWN ] && [ "$try" -lt 5 ] || break
+    sleep 2
+  done
+  while [ "$(jq "$CONTEXTS.pageInfo.hasNextPage" <<<"$pr")" = true ]; do
+    page=$(gh api graphql -f query="$CHECKS_QUERY" -f url="$url" \
+      -f after="$(jq -r "$CONTEXTS.pageInfo.endCursor" <<<"$pr")" --jq .data.resource)
+    # A push in between starts a new list of checks; leave it as truncated.
+    [ "$(jq -r '.commits.nodes[0].commit.oid' <<<"$page")" = "$(jq -r .headRefOid <<<"$pr")" ] || break
+    pr=$(printf '%s\n%s\n' "$pr" "$page" | jq -s "(.[1] | $CONTEXTS) as \$more
+      | .[0] | $CONTEXTS.nodes += \$more.nodes | $CONTEXTS.pageInfo = \$more.pageInfo")
+  done
+  printf '%s\n' "$pr"
+done | jq -s --arg login "$LOGIN" '{login: $login, prs: .}' | jq -f "$LIB/status.jq"

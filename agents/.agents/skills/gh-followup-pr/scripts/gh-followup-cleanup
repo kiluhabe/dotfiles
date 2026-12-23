@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Removes the given worktrees, if gh-followup-checkout made them; any other
+# path is refused. Name only this run's: another session may be using the
+# rest. One with uncommitted changes, or with
+# commits its PR doesn't have, is left in place.
+# Exits 1 if any were left.
+
+WORKTREES="$HOME/.cache/gh-followup-pr/worktrees"
+
+left=0
+keep() {
+  echo "gh-followup-cleanup: $1, left in place: $wt" >&2
+  left=1
+}
+for wt in "$@"; do
+  wt="${wt%/}"
+  [ "$wt" = "$WORKTREES/$(basename "$wt")" ] || {
+    keep "not made by gh-followup-checkout"
+    continue
+  }
+  [ -d "$wt" ] || continue
+  common=$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || {
+    keep "not a git worktree"
+    continue
+  }
+  number="${wt##*__}"
+  slug=$(basename "$wt")
+  slug="${slug%__*}"
+  head=$(gh pr view "$number" -R "${slug/__//}" --json headRefOid --jq .headRefOid 2>/dev/null) || {
+    keep "could not read its PR"
+    continue
+  }
+  if ! git -C "$wt" merge-base --is-ancestor HEAD "$head" 2>/dev/null; then
+    keep "has commits that are not in the PR"
+  elif git -C "$common" worktree remove "$wt" 2>/dev/null; then
+    git -C "$common" update-ref -d "refs/gh-followup/pr-$number" 2>/dev/null || true
+    echo "removed $wt"
+  else
+    keep "has changes"
+  fi
+done
+exit "$left"

@@ -1,0 +1,17 @@
+{
+  "input": [
+    {"type": "assistant", "message": {"content": [
+      {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "git push -u origin HEAD && gh pr create --draft --title x"}},
+      {"type": "tool_use", "id": "t2", "name": "Bash", "input": {"command": "gh pr view 5"}},
+      {"type": "tool_use", "id": "t3", "name": "Bash", "input": {"command": "cd /w\ngh pr create --draft"}},
+      {"type": "tool_use", "id": "t4", "name": "Bash", "input": {"command": "grep -r 'gh pr create' ."}},
+      {"type": "tool_use", "id": "t5", "name": "Read", "input": {"file_path": "/a"}}
+    ]}},
+    {"type": "user", "message": {"content": "gh pr create https://github.com/owner/repo/pull/99"}},
+    {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "pushed\nhttps://github.com/owner/repo/pull/4\n"}]}},
+    {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t2", "content": "https://github.com/owner/repo/pull/5"}]}},
+    {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t3", "is_error": true, "content": "already exists:\nhttps://github.com/owner/repo/pull/6"}]}},
+    {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t4", "content": [{"type": "text", "text": "https://github.com/owner/repo/pull/7"}]}]}}
+  ],
+  "expected": ["https://github.com/owner/repo/pull/4"]
+}

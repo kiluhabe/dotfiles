@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Writes <run-dir>/list.json: the viewer's open PRs that need follow-up, in
+# the shape of lib/status.jq, plus one markdown description per PR under
+# desc/. PRs with nothing to act on are left out.
+# Given PR URLs, takes exactly those that are open and the viewer's own,
+# whether or not they need anything, and writes them to selected.json too, so
+# the picker can be skipped.
+# Exits 2 when gh isn't authenticated.
+
+RUN="${1:-}"
+[ -n "$RUN" ] || {
+  echo "usage: gh-followup-list <run-dir> [<pr-url>...]" >&2
+  exit 2
+}
+shift
+DIR="$(cd "$(dirname "$0")" && pwd)"
+mkdir -p "$RUN/desc"
+
+LOGIN=$(gh api user --jq .login 2>/dev/null) || {
+  echo "gh-followup-list: gh is not authenticated (run: gh auth login)" >&2
+  exit 2
+}
+# shellcheck disable=SC2016 # GraphQL variables, not shell
+QUERY='query($q: String!, $after: String) {
+  search(query: $q, type: ISSUE, first: 20, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes { ...pr }
+  }
+}'"
+$(<"$DIR/lib/pr.graphql")"
+MAX_PAGES=5
+
+search() {
+  local after="" page=0 out
+  while :; do
+    page=$((page + 1))
+    out=$(gh api graphql -f query="$QUERY" ${after:+-f after="$after"} \
+      -f q="is:pr is:open author:$LOGIN archived:false sort:updated-desc" --jq .data.search)
+    jq -c '.nodes[]' <<<"$out"
+    [ "$(jq .pageInfo.hasNextPage <<<"$out")" = true ] || return 0
+    if [ "$page" -ge "$MAX_PAGES" ]; then
+      echo "gh-followup-list: more than $((page * 20)) open PRs; only the most recently updated are listed" >&2
+      return 0
+    fi
+    after=$(jq -r .pageInfo.endCursor <<<"$out")
+  done
+}
+
+if [ $# -gt 0 ]; then
+  "$DIR/gh-followup-status" "$@" |
+    jq --arg me "$LOGIN" 'map(select(.state == "OPEN" and .author == $me))' >"$RUN/list.json"
+  cp "$RUN/list.json" "$RUN/selected.json"
+else
+  search | jq -s --arg login "$LOGIN" '{login: $login, prs: .}' | jq -f "$DIR/lib/status.jq" >"$RUN/all.json"
+  # Read again, all at once, the PRs whose mergeability GitHub was still
+  # working out and those with more checks than fit one page.
+  pids=()
+  while IFS=$'\t' read -r i url; do
+    [ -n "$i" ] || continue
+    "$DIR/gh-followup-status" "$url" >"$RUN/retry-$i.json" &
+    pids+=($!)
+  done <<<"$(jq -r 'to_entries[] | select(.value.mergeable == "UNKNOWN" or .value.ci.truncated) | [.key, .value.url] | @tsv' "$RUN/all.json")"
+  for pid in ${pids[@]+"${pids[@]}"}; do wait "$pid"; done
+  jq -s '.[0] as $all | (.[1:] | add // [] | INDEX(.url)) as $again
+    | $all | map($again[.url] // .) | map(select(.reasons != []))' \
+    "$RUN/all.json" ${pids[@]+"$RUN"/retry-*.json} >"$RUN/list.json"
+  rm -f "$RUN/all.json" "$RUN"/retry-*.json
+fi
+
+# File name and text alternate, NUL-separated, so bodies never pass through
+# shell word splitting.
+jq --raw-output0 '.[]
+  | "\(.repo | sub("/"; "__"))__\(.number).md",
+    ("# \(.title)\n\n\(.repo)#\(.number)  \n\(.url)\n\n"
+     + ([(.merge_blockers[] | "- \(.)")] | if . == [] then "Nothing blocks the merge.\n" else "Before it can merge:\n\n" + join("\n") + "\n" end)
+     + ([.points[] | select(.open)
+         | "\n### \(.kind)\(if .path then " `\(.path):\(.line)`" else "" end)\n"
+           + ([.comments[] | "\n**@\(.author)** \(.created_at)\n\n\(.body)\n"] | join(""))]
+        | if . == [] then "" else "\n## Open points\n" + join("") end))
+' "$RUN/list.json" | while IFS= read -r -d '' file && IFS= read -r -d '' text; do
+  printf '%s' "$text" >"$RUN/desc/$file"
+done
+jq -r '"\(length) PRs", (.[] | "\(.repo)#\(.number) \(.reasons | join(", "))")' "$RUN/list.json"

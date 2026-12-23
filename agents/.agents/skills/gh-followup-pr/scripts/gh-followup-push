@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Pushes the agreed commit to its PR's branch, never by force, and prints the
+# new head sha. Hooks run as usual. The worktree has to be this PR's own: with
+# stacked PRs, another PR's worktree also contains this PR's head, and pushing
+# from it would put that PR's commits on this branch.
+# Exit: 0 pushed / 2 nothing sent: not this PR's worktree, HEAD is not the
+# agreed commit, uncommitted changes, a merge in progress or no new commits /
+# 3 nothing sent: the PR has commits the worktree lacks / 5 the push itself failed.
+
+if [ $# -ne 3 ]; then
+  echo "usage: gh-followup-push <pr-url> <worktree> <agreed-head-sha>" >&2
+  exit 2
+fi
+URL="$1"
+WT="$2"
+NEW="$3"
+
+stop() { # exit-code message
+  echo "gh-followup-push: $2; nothing pushed" >&2
+  exit "$1"
+}
+
+[ -z "$(git -C "$WT" status --porcelain)" ] || stop 2 "$WT has uncommitted changes"
+! git -C "$WT" rev-parse --quiet --verify MERGE_HEAD >/dev/null || stop 2 "$WT has an unfinished merge"
+
+PR=$(gh pr view "$URL" --json number,state,isCrossRepository,headRefName,headRefOid,headRepository,headRepositoryOwner)
+[ "$(jq -r .state <<<"$PR")" = OPEN ] || stop 2 "$URL is not open"
+BRANCH=$(jq -r .headRefName <<<"$PR")
+OLD=$(jq -r .headRefOid <<<"$PR")
+REMOTE="${URL%%/*}//$(cut -d/ -f3 <<<"$URL")/$(jq -r '"\(.headRepositoryOwner.login)/\(.headRepository.name)"' <<<"$PR").git"
+REPO=${URL#https://*/}
+REPO=${REPO%%/pull/*}
+MADE="$HOME/.cache/gh-followup-pr/worktrees/${REPO/\//__}__$(jq -r .number <<<"$PR")"
+
+# Either checkout made this worktree for the PR, or it has the PR's branch
+# checked out. A fork's branch name says nothing about a local branch.
+if [ "$WT" != "$MADE" ]; then
+  [ "$(jq -r .isCrossRepository <<<"$PR")" = false ] || stop 2 "$WT was not made for this fork PR"
+  [ "$(git -C "$WT" symbolic-ref --quiet --short HEAD)" = "$BRANCH" ] || stop 2 "$WT is not on $BRANCH"
+fi
+[ "$(git -C "$WT" rev-parse HEAD)" = "$NEW" ] || stop 2 "HEAD of $WT is not $NEW"
+
+[ "$NEW" != "$OLD" ] || stop 2 "no new commits"
+git -C "$WT" merge-base --is-ancestor "$OLD" "$NEW" 2>/dev/null || stop 3 "the PR moved to $OLD, which $WT does not contain"
+
+git -C "$WT" -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+  push --quiet "$REMOTE" "$NEW:refs/heads/$BRANCH" >&2 || {
+  echo "gh-followup-push: push to $BRANCH failed" >&2
+  exit 5
+}
+# A push to a URL leaves the remote-tracking branch stale.
+if git -C "$WT" show-ref --verify --quiet "refs/remotes/origin/$BRANCH" && [ "$REMOTE" = "${URL%/pull/*}.git" ]; then
+  git -C "$WT" update-ref "refs/remotes/origin/$BRANCH" "$NEW"
+fi
+echo "$NEW"

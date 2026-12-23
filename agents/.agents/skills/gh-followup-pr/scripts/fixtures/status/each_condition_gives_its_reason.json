@@ -1,0 +1,162 @@
+{
+  "input": {
+    "login": "me",
+    "prs": [
+      {
+        "id": "7",
+        "number": 7,
+        "mergeable": "MERGEABLE",
+        "comments": {
+          "pageInfo": {
+            "hasPreviousPage": true
+          },
+          "nodes": []
+        }
+      },
+      {
+        "id": "1",
+        "number": 1,
+        "mergeable": "CONFLICTING"
+      },
+      {
+        "id": "2",
+        "number": 2,
+        "mergeable": "UNKNOWN"
+      },
+      {
+        "id": "3",
+        "number": 3,
+        "mergeable": "MERGEABLE",
+        "commits": {
+          "nodes": [
+            {
+              "commit": {
+                "statusCheckRollup": {
+                  "contexts": {
+                    "nodes": [
+                      {
+                        "__typename": "CheckRun",
+                        "name": "test",
+                        "status": "COMPLETED",
+                        "conclusion": "FAILURE",
+                        "checkSuite": {
+                          "workflowRun": {
+                            "databaseId": 9
+                          }
+                        }
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "skip",
+                        "status": "COMPLETED",
+                        "conclusion": "SKIPPED"
+                      },
+                      {
+                        "__typename": "StatusContext",
+                        "context": "ext",
+                        "state": "ERROR"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "4",
+        "number": 4,
+        "mergeable": "MERGEABLE",
+        "reviewThreads": {
+          "nodes": [
+            {
+              "isResolved": false,
+              "path": "a.ts",
+              "line": 3,
+              "comments": {
+                "nodes": [
+                  {
+                    "id": "C1",
+                    "databaseId": 1,
+                    "author": {
+                      "login": "alice"
+                    },
+                    "body": "why?",
+                    "createdAt": "2026-01-01T00:00:00Z"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "5",
+        "number": 5,
+        "mergeable": "MERGEABLE",
+        "reviewDecision": "APPROVED"
+      },
+      {
+        "id": "6",
+        "number": 6,
+        "mergeable": "MERGEABLE",
+        "latestOpinionatedReviews": {
+          "nodes": [
+            {
+              "author": {
+                "login": "alice"
+              },
+              "state": "APPROVED"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "pick": "map({number, reasons})",
+  "expected": [
+    {
+      "number": 7,
+      "reasons": [
+        "truncated"
+      ]
+    },
+    {
+      "number": 6,
+      "reasons": [
+        "approved"
+      ]
+    },
+    {
+      "number": 5,
+      "reasons": [
+        "approved"
+      ]
+    },
+    {
+      "number": 4,
+      "reasons": [
+        "review:1"
+      ]
+    },
+    {
+      "number": 3,
+      "reasons": [
+        "ci:2"
+      ]
+    },
+    {
+      "number": 2,
+      "reasons": [
+        "conflict?"
+      ]
+    },
+    {
+      "number": 1,
+      "reasons": [
+        "conflict"
+      ]
+    }
+  ]
+}

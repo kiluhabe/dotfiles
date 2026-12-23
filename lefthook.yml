@@ -5,5 +5,5 @@ pre-commit:
       glob: "*"
       run: npx secretlint --secretlintignore .gitignore --maskSecrets {staged_files}
     shellcheck:
-      glob: "{home/bin/*,claude/.claude/hooks/*.sh,agents/.agents/skills/gh-review/scripts/gh-review-*,agents/.agents/skills/gh-review/scripts/test.sh}"
+      glob: "{home/bin/*,claude/.claude/hooks/*.sh,agents/.agents/skills/gh-review/scripts/gh-review-*,agents/.agents/skills/gh-review/scripts/test.sh,agents/.agents/skills/gh-followup-pr/scripts/gh-followup-*,agents/.agents/skills/gh-followup-pr/scripts/test.sh}"
       run: command -v shellcheck >/dev/null && shellcheck {staged_files} || echo "shellcheck not installed locally — CI will run it"

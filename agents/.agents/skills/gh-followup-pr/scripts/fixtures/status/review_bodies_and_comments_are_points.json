@@ -1,0 +1,174 @@
+{
+  "input": {
+    "login": "me",
+    "prs": [
+      {
+        "id": "1",
+        "number": 1,
+        "reviews": {
+          "nodes": [
+            {
+              "id": "R0",
+              "databaseId": 10,
+              "author": {
+                "login": "alice"
+              },
+              "state": "COMMENTED",
+              "body": "maybe answered",
+              "submittedAt": "2026-01-01T00:00:00Z"
+            },
+            {
+              "id": "R1",
+              "databaseId": 11,
+              "author": {
+                "login": "alice"
+              },
+              "state": "APPROVED",
+              "body": "one small thing",
+              "submittedAt": "2026-01-03T00:00:00Z"
+            },
+            {
+              "id": "R2",
+              "databaseId": 12,
+              "author": {
+                "login": "review-bot",
+                "__typename": "Bot"
+              },
+              "state": "COMMENTED",
+              "body": "found a bug",
+              "submittedAt": "2026-01-03T00:00:00Z"
+            },
+            {
+              "id": "R3",
+              "databaseId": 13,
+              "author": {
+                "login": "bob"
+              },
+              "state": "COMMENTED",
+              "body": "",
+              "submittedAt": "2026-01-03T00:00:00Z"
+            },
+            {
+              "id": "R4",
+              "databaseId": 14,
+              "author": {
+                "login": "bob"
+              },
+              "state": "DISMISSED",
+              "body": "old",
+              "submittedAt": "2026-01-03T00:00:00Z"
+            }
+          ]
+        },
+        "comments": {
+          "nodes": [
+            {
+              "id": "I1",
+              "databaseId": 21,
+              "author": {
+                "login": "me"
+              },
+              "body": "done",
+              "createdAt": "2026-01-02T00:00:00Z"
+            },
+            {
+              "id": "I2",
+              "databaseId": 22,
+              "author": {
+                "login": "coverage[bot]"
+              },
+              "body": "80%",
+              "createdAt": "2026-01-04T00:00:00Z"
+            },
+            {
+              "id": "I3",
+              "databaseId": 23,
+              "author": {
+                "login": "bob"
+              },
+              "body": "also this",
+              "createdAt": "2026-01-04T00:00:00Z"
+            },
+            {
+              "id": "I4",
+              "databaseId": 24,
+              "author": {
+                "login": "bob"
+              },
+              "body": "thanks",
+              "createdAt": "2026-01-05T00:00:00Z",
+              "reactionGroups": [
+                {
+                  "content": "THUMBS_UP",
+                  "viewerHasReacted": true
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "pick": ".[0].points | map({kind, root_id, open, spoke: .viewer_spoke_later, to_ack})",
+  "expected": [
+    {
+      "kind": "review",
+      "root_id": 10,
+      "open": true,
+      "spoke": true,
+      "to_ack": [
+        "R0"
+      ]
+    },
+    {
+      "kind": "review",
+      "root_id": 11,
+      "open": true,
+      "spoke": false,
+      "to_ack": [
+        "R1"
+      ]
+    },
+    {
+      "kind": "review",
+      "root_id": 12,
+      "open": true,
+      "spoke": false,
+      "to_ack": [
+        "R2"
+      ]
+    },
+    {
+      "kind": "review",
+      "root_id": 14,
+      "open": true,
+      "spoke": false,
+      "to_ack": [
+        "R4"
+      ]
+    },
+    {
+      "kind": "issue_comment",
+      "root_id": 22,
+      "open": false,
+      "spoke": false,
+      "to_ack": []
+    },
+    {
+      "kind": "issue_comment",
+      "root_id": 23,
+      "open": true,
+      "spoke": false,
+      "to_ack": [
+        "I3"
+      ]
+    },
+    {
+      "kind": "issue_comment",
+      "root_id": 24,
+      "open": false,
+      "spoke": false,
+      "to_ack": []
+    }
+  ]
+}

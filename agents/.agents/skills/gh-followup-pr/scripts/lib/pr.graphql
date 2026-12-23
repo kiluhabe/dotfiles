@@ -1,0 +1,60 @@
+fragment pr on PullRequest {
+  id number title url state isDraft createdAt body
+  headRefOid headRefName baseRefName
+  headRepository { nameWithOwner }
+  author { login __typename }
+  mergeable mergeStateStatus reviewDecision isMergeQueueEnabled
+  repository {
+    nameWithOwner
+    defaultBranchRef { name }
+    viewerDefaultMergeMethod mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
+  }
+  latestOpinionatedReviews(first: 30) {
+    nodes { author { login __typename } state submittedAt commit { oid } }
+  }
+  reviews(last: 50) {
+    pageInfo { hasPreviousPage }
+    nodes {
+      id databaseId author { login __typename } state body submittedAt isMinimized
+      reactionGroups { content viewerHasReacted }
+    }
+  }
+  reviewThreads(last: 50) {
+    pageInfo { hasPreviousPage }
+    nodes {
+      isResolved isOutdated path line originalLine diffSide
+      comments(first: 30) {
+        pageInfo { hasNextPage }
+        nodes {
+          id databaseId author { login __typename } body createdAt
+          reactionGroups { content viewerHasReacted }
+        }
+      }
+    }
+  }
+  comments(last: 50) {
+    pageInfo { hasPreviousPage }
+    nodes {
+      id databaseId author { login __typename } body createdAt isMinimized
+      reactionGroups { content viewerHasReacted }
+    }
+  }
+  commits(last: 1) {
+    nodes {
+      commit {
+        statusCheckRollup {
+          contexts(first: 100) {
+            pageInfo { hasNextPage endCursor }
+            nodes { ...check }
+          }
+        }
+      }
+    }
+  }
+}
+
+fragment check on StatusCheckRollupContext {
+  __typename
+  ... on CheckRun { name status conclusion detailsUrl checkSuite { workflowRun { databaseId } } }
+  ... on StatusContext { context state targetUrl }
+}

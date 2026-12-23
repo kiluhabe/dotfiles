@@ -129,7 +129,8 @@ PR the next is usually ready.
    an approve sends "LGTM！"). Wait for them to say they're done, then
    `bash <skill>/scripts/gh-review-drafts import $RUN/<key>/drafts.md $RUN/<key>/plan.json`.
    Exit 2 from either command means nothing was written; relay its message
-   and let the user fix the file. From here on the text is the user's:
+   and let the user fix the file. Import turns codes such as `:bow:` into the
+   emoji (not in code or URLs). From here on the text is the user's:
    don't reword it.
 8. **Typo check.** Read the imported bodies for misspellings, wrong
     particles and doubled words only; leave style and markdown structure
